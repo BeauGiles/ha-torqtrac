@@ -54,7 +54,7 @@ def describe(d) -> str:
     flags = [n for n in ("charging", "setup_mode", "gps_searching") if getattr(d, n)]
     return (
         f"{show(d.battery_percent, '%')}  {d.voltage:.2f}V  {d.current:.1f}A  "
-        f"{d.power_w}W  {show(d.speed_knots, 'kn')}  {show(d.range_nm, 'nm')}  "
+        f"{d.power_w}W  {d.motor_rpm}rpm?  {show(d.speed_knots, 'kn')}  {show(d.range_nm, 'nm')}  "
         f"{show(d.range_minutes, 'min')}  err={d.error_code}"
         + (f"  [{', '.join(flags)}]" if flags else "")
     )
@@ -170,6 +170,7 @@ def report(rec: Recorder) -> bool:
         )
         print(f"         Current: {spread([f.current for f in fs])} A (scaling inferred)")
         print(f"         Power:   {spread([f.power_w for f in fs])} W")
+        print(f"         RPM?:    {spread([f.motor_rpm for f in fs])}")
         print(f"         Speed:   {spread([f.speed_knots for f in fs])} kn")
         print(f"         Range:   {spread([f.range_nm for f in fs])} nm, "
               f"{spread([f.range_minutes for f in fs])} min")

@@ -14,7 +14,18 @@ from homeassistant.components import bluetooth
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
-from .const import RECONNECT_MAX, RECONNECT_MIN, SIGNAL_UPDATE, STALE_AFTER
+from .const import (
+    RECONNECT_MAX,
+    RECONNECT_MIN,
+    SIGNAL_UPDATE,
+    STALE_AFTER,
+    STATUS_CONNECTED,
+    STATUS_CONNECTING,
+    STATUS_FAILED,
+    STATUS_LISTEN_ONLY,
+    STATUS_NOT_FOUND,
+    STATUS_OFF,
+)
 from .protocol import (
     CHAR_DISPLAY_1,
     CHAR_DISPLAY_2,
@@ -38,11 +49,14 @@ class TorqtracDevice:
         self.data: TorqtracData | None = None
         self.last_update: float = 0.0
         self.connected = False
+        self.enabled = True
+        self.status = STATUS_CONNECTING
         self.manufacturer: str | None = None
         self.model: str | None = None
         self._assembler = FrameAssembler()
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
+        self._enable_lock = asyncio.Lock()
         self._signal = SIGNAL_UPDATE.format(address=address)
 
     @property
@@ -57,7 +71,21 @@ class TorqtracDevice:
             and time.monotonic() - self.last_update < STALE_AFTER
         )
 
+    async def async_set_enabled(self, enabled: bool) -> None:
+        """Start connecting, or drop the link and leave the motor free."""
+        async with self._enable_lock:
+            self.enabled = enabled
+            if enabled:
+                self.status = STATUS_CONNECTING
+                await self.async_start()
+            else:
+                await self.async_stop()
+                self.status = STATUS_OFF
+            self._notify()
+
     async def async_start(self) -> None:
+        if self._task:
+            return
         self._stop.clear()
         self._task = self.hass.async_create_background_task(
             self._run(), f"torqtrac {self.address}"
@@ -77,6 +105,11 @@ class TorqtracDevice:
 
     def _notify(self) -> None:
         async_dispatcher_send(self.hass, self._signal)
+
+    def _set_status(self, status: str) -> None:
+        if status != self.status:
+            self.status = status
+            self._notify()
 
     @callback
     def _on_notification(self, char, payload: bytearray) -> None:
@@ -98,16 +131,23 @@ class TorqtracDevice:
                 self.hass, self.address, connectable=True
             )
             if ble_device is None:
+                heard = bluetooth.async_address_present(
+                    self.hass, self.address, connectable=False
+                )
+                self._set_status(STATUS_LISTEN_ONLY if heard else STATUS_NOT_FOUND)
                 await self._sleep(delay)
                 delay = min(delay * 2, RECONNECT_MAX)
                 continue
+            self._set_status(STATUS_CONNECTING)
             try:
                 await self._session(ble_device)
+                self.status = STATUS_CONNECTING
                 delay = RECONNECT_MIN
             except asyncio.CancelledError:
                 raise
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("TorqTrac %s connection error: %s", self.address, err)
+                self.status = STATUS_FAILED
                 delay = min(delay * 2, RECONNECT_MAX)
             finally:
                 self.connected = False
@@ -138,6 +178,7 @@ class TorqtracDevice:
             await client.start_notify(CHAR_DISPLAY_1, self._on_notification)
             await client.start_notify(CHAR_DISPLAY_2, self._on_notification)
             self.connected = True
+            self.status = STATUS_CONNECTED
             _LOGGER.debug("TorqTrac %s connected", self.address)
             self._notify()
             stop_wait = asyncio.create_task(self._stop.wait())

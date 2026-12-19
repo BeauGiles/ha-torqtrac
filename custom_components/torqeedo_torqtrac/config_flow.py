@@ -69,11 +69,17 @@ class TorqtracConfigFlow(ConfigFlow, domain=DOMAIN):
         configured = self._async_current_ids()
         self._found = {
             i.address: i
-            for i in async_discovered_service_info(self.hass, False)
+            for i in async_discovered_service_info(self.hass, connectable=True)
             if i.address not in configured and _is_torqtrac(i)
         }
         if not self._found:
-            return self.async_abort(reason="no_devices_found")
+            listen_only = any(
+                i.address not in configured and _is_torqtrac(i)
+                for i in async_discovered_service_info(self.hass, connectable=False)
+            )
+            return self.async_abort(
+                reason="listen_only" if listen_only else "no_devices_found"
+            )
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(

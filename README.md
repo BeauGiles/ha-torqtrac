@@ -19,14 +19,19 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Battery voltage | sensor | V (scaling inferred) |
 | Battery current | sensor | A (scaling inferred) |
 | Power | sensor | W, same formula as the app |
+| Motor speed | sensor | rpm (inferred, see [Unverified](#unverified)) |
 | GPS speed | sensor | knots, only when flagged valid |
-| Range | sensor | nautical miles, only when flagged valid |
-| Remaining runtime | sensor | minutes, only when flagged valid |
+| Range | sensor | nautical miles, unknown when the motor has no estimate |
+| Remaining runtime | sensor | minutes, unknown when the motor has no estimate |
 | Charging | binary sensor | |
+| Motor running | binary sensor | on while there is motor speed or battery current |
 | Fault | binary sensor | on when the error code is non-zero |
-| Error code | diagnostic sensor | see the app's error list below |
+| Error | diagnostic sensor | the error as text, such as "Motor overheated" |
+| Error code | diagnostic sensor | the number, see the list below |
 | Setup mode, GPS searching | diagnostic binary sensors | |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
+| Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
+| Bluetooth connection | switch | turn off to free the motor for the phone app |
 
 ## Requirements
 
@@ -35,8 +40,10 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
   [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
   within range of the motor's TorqTrac module. This is local BLE, so the boat has to be
   near your proxy, such as at the dock.
-- The module accepts **one Bluetooth connection at a time**. Close the TorqTrac phone
-  app while Home Assistant is connected, or they will take turns disconnecting each other.
+- The module accepts **one Bluetooth connection at a time**. To use the
+  TorqTrac phone app, turn off the **Bluetooth connection** switch. Home Assistant
+  disconnects and stays off, even after a restart, until you turn it back on. Close the
+  phone app first when you do.
 - No pairing or PIN is needed (the official app never pairs).
 
 ## Installation
@@ -56,6 +63,19 @@ With the motor powered on and in range, it should appear under
 **Settings > Devices & services** as a discovered device. Otherwise use
 **Add Integration > Torqeedo TorqTrac** and pick it from the list.
 
+## Connection status
+
+| Status | Meaning |
+|---|---|
+| Connected | Receiving from the motor. |
+| Connecting | Opening a connection. |
+| Connection failed, retrying | An adapter or proxy can hear the motor but could not connect. The signal may be weak, or the proxy may have no free connection slots. |
+| Heard, but no adapter in range can connect | Only a listen-only device, such as a Shelly, can hear the motor. Put an ESPHome Bluetooth proxy near it. |
+| Not found | Nothing can hear the motor. It may be off, out of range, or connected to the phone app. |
+| Turned off | The **Bluetooth connection** switch is off. |
+
+Home Assistant rechecks at least every 2 minutes, so the status can lag by about that long.
+
 ## Unverified
 
 These come from reading decompiled code rather than from a live motor:
@@ -63,8 +83,13 @@ These come from reading decompiled code rather than from a live motor:
 - **Voltage = raw / 100 V, current = raw / 10 A.** The app computes watts as
   `(raw_v * raw_a + 500) / 1000`, which only gives watts with these scalings.
   Current is parsed as signed (the app treats it as unsigned).
-- Whether **GPS speed** is produced by the motor or needs a phone feeding it.
-- The meaning of bytes 0-2, 5, 7-16 and 28-29 of the frame.
+- **Motor speed = bytes 11-12 in rpm.** They are 0 at idle and reached 1,837 under
+  throttle in a real capture. The official apps never read them.
+- **Voltage** stayed at exactly 48.00 V under load in that capture, so it may be a nominal
+  value. Power would then be an estimate.
+- **GPS speed** was flagged valid with no phone connected, so it appears to come from the
+  motor. It has not been checked underway.
+- The meaning of bytes 1-2, 5, 7-10, 13-16 and 28-29. They were always 0 in that capture.
 - Behaviour on motors / module firmware other than the one the app targets.
 
 ## Help confirm it - capture data
@@ -114,6 +139,9 @@ from a real capture; the iOS app does not undo it and drops those frames.
 - The iOS app ignores both range values unless the battery is valid. It shows power and
   range averaged over the last 10 messages (about 4 s), so hold the throttle steady when
   comparing readings.
+- Bytes 11-12 are probably motor rpm (not read by the apps).
+- The motor often sends range and runtime as 0 but flagged valid. The integration treats
+  that as no estimate unless the battery is at 0%.
 - Byte 17 battery %; 18-19 voltage; 20-21 current; 22-23 speed (/100 knots);
   24-25 range (/10 nm); 26-27 range (minutes). 16-bit values are big-endian.
 - The app only listens; it never writes to the motor. This integration is read-only too.
@@ -165,8 +193,8 @@ python3 tests/test_protocol.py
 ```
 
 The frame parser (`protocol.py`) has no Home Assistant dependency and is unit tested.
-The HA glue (`device.py`, platforms, config flow) has not yet been exercised in a running
-Home Assistant instance.
+The HA glue (`device.py`, platforms, config flow) has been run in Home Assistant with a
+simulated motor, but not yet with a real one.
 
 ## Disclaimer
 

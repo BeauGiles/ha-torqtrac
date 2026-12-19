@@ -33,6 +33,11 @@ BINARY_SENSORS: tuple[TorqtracBinaryDescription, ...] = (
         value_fn=lambda d: d.charging,
     ),
     TorqtracBinaryDescription(
+        key="motor_running",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        value_fn=lambda d: d.motor_running,
+    ),
+    TorqtracBinaryDescription(
         key="problem",
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda d: d.error_code != 0,

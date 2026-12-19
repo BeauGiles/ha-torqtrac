@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add motor speed (rpm) and motor running. The rpm reading is inferred from a real capture and not yet confirmed.
+- Add an error sensor that shows the error as text.
+- Range and remaining runtime are unknown instead of 0 when the motor has no estimate.
+- Add a Bluetooth connection switch that disconnects from the motor so the phone app can use it. The setting is kept across restarts.
+- Add a connection status sensor that says why there is no data, including when only a listen-only device such as a Shelly can hear the motor.
+- Say so in manual setup when a motor can be heard but not connected to.
+- Only list motors in manual setup that Home Assistant can connect to, not ones heard only by a listen-only scanner.
 - Fix readings stalling after a lost or stray notification put the two message halves out of step.
 - Fix valid frames being rejected when they contain escaped bytes.
 - Range and remaining runtime are unknown while the battery level is not valid, as in the official app.
