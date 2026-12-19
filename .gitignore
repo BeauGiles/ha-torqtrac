@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 capture*.jsonl
+probe*.jsonl
 .venv/
 .DS_Store

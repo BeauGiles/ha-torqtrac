@@ -26,6 +26,11 @@ CRC_START = 1
 CRC_LEN = 29  # CRC covers bytes 1..29
 CRC_INDEX = 30
 
+# Messages are framed as AC ... AD. A payload or CRC byte equal to AC, AD or AE is sent
+# as AE followed by the byte XOR 0x80, which shifts everything after it by one.
+ESCAPE = 0xAE
+ESCAPE_XOR = 0x80
+
 
 def crc8_maxim(data: bytes, crc: int = 0) -> int:
     """Dallas/Maxim 1-Wire CRC-8 (poly 0x31 reflected = 0x8C), as in the app."""
@@ -34,6 +39,21 @@ def crc8_maxim(data: bytes, crc: int = 0) -> int:
         for _ in range(8):
             crc = (crc >> 1) ^ 0x8C if crc & 1 else crc >> 1
     return crc & 0xFF
+
+
+def unescape(frame: bytes) -> bytes:
+    """Undo byte stuffing so that field offsets are fixed again."""
+    out = bytearray()
+    escaped = False
+    for byte in frame:
+        if escaped:
+            out.append(byte ^ ESCAPE_XOR)
+            escaped = False
+        elif byte == ESCAPE:
+            escaped = True
+        else:
+            out.append(byte)
+    return bytes(out)
 
 
 def _u16(data: bytes, i: int) -> int:
@@ -53,7 +73,7 @@ def _bit(data: bytes, byte_index: int, bit: int) -> bool:
 class TorqtracData:
     """One decoded message. Optional fields are None when the motor flags them invalid."""
 
-    raw: bytes
+    raw: bytes  # as received, before unescaping
     error_code: int  # app shows the hex digits of byte 6 read as decimal (0x21 -> 21)
     charging: bool
     setup_mode: bool
@@ -87,48 +107,54 @@ def _error_code(byte: int) -> int:
 
 
 def parse_frame(frame: bytes) -> TorqtracData | None:
-    """Decode a concatenated display-1 + display-2 frame. None if too short / bad CRC."""
+    """Decode a concatenated display-1 + display-2 frame. None if too short / bad CRC.
+
+    The two notifications hold 32 bytes, so a message with two or more escaped bytes
+    loses its CRC and is rejected.
+    """
+    raw = bytes(frame)
+    frame = unescape(raw)
     if len(frame) < MIN_FRAME_LEN:
         return None
     if crc8_maxim(frame[CRC_START : CRC_START + CRC_LEN]) != frame[CRC_INDEX]:
         return None
 
+    # Like the app, only trust the range estimates while the battery level is valid.
+    battery_valid = _bit(frame, 4, 1)
+
     return TorqtracData(
-        raw=bytes(frame),
+        raw=raw,
         error_code=_error_code(frame[6]),
         charging=_bit(frame, 3, 2),
         setup_mode=_bit(frame, 3, 3),
         gps_searching=_bit(frame, 4, 4),
-        battery_percent=frame[17] if _bit(frame, 4, 1) else None,
+        battery_percent=frame[17] if battery_valid else None,
         voltage_raw=_u16(frame, 18),
         current_raw=_s16(frame, 20),
         speed_knots=_u16(frame, 22) / 100 if _bit(frame, 4, 5) else None,
-        range_nm=_u16(frame, 24) / 10 if _bit(frame, 4, 6) else None,
-        range_minutes=_u16(frame, 26) if _bit(frame, 4, 7) else None,
+        range_nm=_u16(frame, 24) / 10 if battery_valid and _bit(frame, 4, 6) else None,
+        range_minutes=_u16(frame, 26) if battery_valid and _bit(frame, 4, 7) else None,
     )
 
 
 class FrameAssembler:
     """The motor splits each message over two notify characteristics.
 
-    Like the app, wait until both halves have arrived, concatenate display-1 then
-    display-2, and emit the result.
+    It always sends display-1 and then display-2, so a frame is complete when
+    display-2 arrives. A half whose partner is missing is dropped; holding on to it
+    would pair it with the next message and corrupt every frame after that.
     """
 
     def __init__(self) -> None:
         self._part1: bytes | None = None
-        self._part2: bytes | None = None
 
     def feed(self, char_uuid: str, data: bytes) -> bytes | None:
         uuid = str(char_uuid).lower()
         if uuid == CHAR_DISPLAY_1:
             self._part1 = bytes(data)
-        elif uuid == CHAR_DISPLAY_2:
-            self._part2 = bytes(data)
-        else:
             return None
-        if self._part1 is None or self._part2 is None:
+        if uuid != CHAR_DISPLAY_2 or self._part1 is None:
             return None
-        frame = self._part1 + self._part2
-        self._part1 = self._part2 = None
+        frame = self._part1 + bytes(data)
+        self._part1 = None
         return frame

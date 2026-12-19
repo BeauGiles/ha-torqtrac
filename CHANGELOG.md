@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fix readings stalling after a lost or stray notification put the two message halves out of step.
+- Fix valid frames being rejected when they contain escaped bytes.
+- Range and remaining runtime are unknown while the battery level is not valid, as in the official app.
+- Add error codes 83 to 85 to the README.
+- Add `tools/probe.py`, a pass/fail check that runs on a Mac.
+
 ## 0.0.1
 
 First experimental release. Not yet tested on real hardware.
