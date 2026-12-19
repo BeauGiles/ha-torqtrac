@@ -61,6 +61,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(d.range_nm)
         self.assertIsNone(d.range_minutes)
 
+    def test_range_needs_valid_battery(self):
+        d = protocol.parse_frame(build_frame(b4=(1 << 6) | (1 << 7), rng=5, mins=5))
+        self.assertIsNone(d.range_nm)
+        self.assertIsNone(d.range_minutes)
+
     def test_flags(self):
         d = protocol.parse_frame(build_frame(b3=(1 << 2) | (1 << 3), b4=1 << 4))
         self.assertTrue(d.charging)
@@ -80,9 +85,39 @@ class ProtocolTests(unittest.TestCase):
     def test_assembler(self):
         f = build_frame(pct=10)
         a = protocol.FrameAssembler()
-        self.assertIsNone(a.feed(protocol.CHAR_DISPLAY_2, f[16:]))
-        self.assertEqual(a.feed(protocol.CHAR_DISPLAY_1, f[:16]), f[:16] + f[16:])
-        self.assertIsNone(a.feed(protocol.CHAR_DISPLAY_1, f[:16]))  # waits for next half
+        self.assertIsNone(a.feed(protocol.CHAR_DISPLAY_1, f[:16]))
+        self.assertEqual(a.feed(protocol.CHAR_DISPLAY_2, f[16:]), f)
+        self.assertIsNone(a.feed(protocol.CHAR_DISPLAY_2, f[16:]))  # half 1 was used
+
+    def test_assembler_recovers_from_lost_half(self):
+        one, two = protocol.CHAR_DISPLAY_1, protocol.CHAR_DISPLAY_2
+        for lost in (one, two):
+            a = protocol.FrameAssembler()
+            got = []
+            for n in range(4):
+                f = build_frame(pct=n)
+                for uuid, half in ((one, f[:16]), (two, f[16:])):
+                    if not (n == 1 and uuid == lost):
+                        got.append(a.feed(uuid, half))
+            self.assertEqual(
+                [g for g in got if g], [build_frame(pct=n) for n in (0, 2, 3)]
+            )
+
+    def test_real_frames(self):
+        # Captured from a motor: idle (CRC 0xAC, sent escaped as AE 2C) and under load
+        idle = bytes.fromhex("ac00000082000000000000000000000000" "3a12c000000000000000000000ae2c")
+        d = protocol.parse_frame(idle)
+        self.assertEqual((d.battery_percent, d.voltage, d.current), (58, 48.0, 0.0))
+        self.assertEqual(d.raw, idle)
+        load = bytes.fromhex("ac0000008200000000000003400000000" "03a12c0001f0000000000000000afad")
+        self.assertAlmostEqual(protocol.parse_frame(load).current, 3.1)
+
+    def test_escaped_data_byte(self):
+        f = build_frame(a=0xAD)
+        self.assertEqual(f.count(0xAD), 1)
+        i = f.index(0xAD)
+        d = protocol.parse_frame(f[:i] + bytes([0xAE, 0x2D]) + f[i + 1 :])
+        self.assertAlmostEqual(d.current, 17.3)
 
 
 if __name__ == "__main__":

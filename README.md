@@ -69,6 +69,19 @@ These come from reading decompiled code rather than from a live motor:
 
 ## Help confirm it - capture data
 
+On a Mac with [uv](https://docs.astral.sh/uv/), the probe checks scan, connection, GATT
+layout and frame decoding, then prints a pass/fail report and saves a log:
+
+```bash
+uv run tools/probe.py
+```
+
+Run it from Terminal.app and allow Bluetooth when macOS asks. Apps without Bluetooth
+permission text cannot run it; macOS aborts the script immediately.
+
+Type what the motor's display shows while it runs to save it beside the decoded frame.
+For a plain recording instead:
+
 ```bash
 pip install bleak
 python3 tools/capture.py --seconds 300
@@ -83,16 +96,24 @@ debug logging (`logger: logs: custom_components.torqeedo_torqtrac: debug`) also 
 ## Protocol notes
 
 Derived from the Android app's `BluetoothLeService`, `TorqeedoBusMessage` and `CRC8`.
+The iOS app (1.6.5) reads the same fields at the same offsets. The `AE` escaping comes
+from a real capture; the iOS app does not undo it and drops those frames.
 
 - Service `746f7271-7472-6163-5f64-6973706c6179` (ASCII `torqtrac_displ`+`ay`).
   Notify characteristics `746f7271-7472-6163-5f64-6973706c5f31` and `...5f32`.
-- Each message arrives as two notifications. Concatenate display-1 then display-2 for a
-  frame of at least 31 bytes.
+- Each message arrives as two notifications, display-1 and then display-2, about every
+  0.4 s. Concatenate them.
+- Frames start with `AC` and end with `AD`. A byte equal to `AC`, `AD` or `AE` in between
+  is sent as `AE` followed by the byte XOR `0x80`. Undo this first; offsets below are for
+  the unescaped frame of at least 31 bytes.
 - CRC-8 (Dallas/Maxim, poly 0x31 reflected) over bytes 1-29 must equal byte 30.
 - Byte 3: bit 2 charging, bit 3 setup mode.
 - Byte 4: bit 1 battery valid, bit 4 GPS searching, bit 5 speed valid,
   bit 6 range (nm) valid, bit 7 range (min) valid.
 - Byte 6: error code (its hex digits are read as decimal, so `0x21` means code 21).
+- The iOS app ignores both range values unless the battery is valid. It shows power and
+  range averaged over the last 10 messages (about 4 s), so hold the throttle steady when
+  comparing readings.
 - Byte 17 battery %; 18-19 voltage; 20-21 current; 22-23 speed (/100 knots);
   24-25 range (/10 nm); 26-27 range (minutes). 16-bit values are big-endian.
 - The app only listens; it never writes to the motor. This integration is read-only too.
@@ -133,6 +154,9 @@ From the official app's error messages. The **Error code** sensor shows the numb
 | 80 | Deep discharge |
 | 81 | Water sensor deployed |
 | 82 | Battery charge imbalance |
+| 83 | Software version error |
+| 84 | Battery enumeration error |
+| 85 | Battery cell imbalance |
 
 ## Development
 
