@@ -27,7 +27,7 @@ CRC_START = 1
 CRC_LEN = 29  # CRC covers bytes 1..29
 CRC_INDEX = 30
 
-# The Android app counts the motor as running from this power when it records a trip
+# Both official apps count the motor as running from this power when recording a trip
 RUNNING_MIN_WATTS = 10
 
 # Messages are framed as AC ... AD. A payload or CRC byte equal to AC, AD or AE is sent
