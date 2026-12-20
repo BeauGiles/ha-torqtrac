@@ -182,13 +182,20 @@ class DocumentTests(unittest.TestCase):
     def test_protocol_examples(self):
         text = (_docs / "protocol.md").read_text()
         frames = re.findall(r"```text\n([0-9a-f]+)\n```", text)
-        running, ranged, escaped = (protocol.parse_frame(bytes.fromhex(f)) for f in frames)
+        running, ranged, escaped, charging = (
+            protocol.parse_frame(bytes.fromhex(f)) for f in frames
+        )
         self.assertEqual((running.motor_rpm, running.battery_percent), (832, 58))
         self.assertEqual((running.voltage, running.current, running.power_w), (48.0, 3.1, 149))
         self.assertIsNone(running.range_minutes)
         self.assertEqual((ranged.range_nm, ranged.range_minutes), (30.0, 1389))
         self.assertEqual(ranged.speed_knots, 0)
         self.assertEqual(escaped.battery_percent, 58)
+        # Captured while the motor's display showed 390 W of charging
+        self.assertFalse(charging.charging)
+        self.assertEqual(charging.battery_percent, 64)
+        self.assertEqual((charging.voltage, charging.power_w), (48.0, 0))
+        self.assertIsNone(charging.range_minutes)
 
     def test_protocol_crc_sample(self):
         code = re.search(r"```python\n(.+?)```", (_docs / "protocol.md").read_text(), re.S)[1]
