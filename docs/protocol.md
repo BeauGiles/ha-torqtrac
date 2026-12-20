@@ -11,15 +11,17 @@ written for anyone who wants to read the data, with or without Home Assistant.
 - [Message layout](#message-layout)
 - [Worked examples](#worked-examples)
 - [Working with the values](#working-with-the-values)
+- [Charging](#charging)
 - [How the phone apps differ](#how-the-phone-apps-differ)
 - [What is not known](#what-is-not-known)
 - [Helping](#helping)
 
 ## Where this comes from
 
-Two sources: the official Android and iOS (1.6.5) TorqTrac apps, and one capture from a real
-motor with 273 complete messages. The motor was not underway in the capture. Each part is
-marked with how sure we are:
+Two sources: the official Android and iOS (1.6.5) TorqTrac apps, and two captures from the
+same real motor. The main one has 273 complete messages, and the motor was not underway. The
+second has 156, taken while [charging](#charging). "The capture" below means the main one.
+Each part is marked with how sure we are:
 
 | Mark | Meaning |
 |---|---|
@@ -103,13 +105,13 @@ Offsets count from 0, after undoing the escaping. Two-byte values are big-endian
 | 30 | CRC-8 | | **Captured** |
 | 31 | End, `AD` | | **Captured** |
 
-"Always 0" means in the one capture we have.
+"Always 0" means in both captures.
 
 ### Flags
 
 | Byte | Bit | Meaning when set | How sure |
 |---:|---:|---|---|
-| 3 | 2 | Charging | **App** |
+| 3 | 2 | Charging, but not set in our [charging capture](#charging) | **App** |
 | 3 | 3 | Setup mode | **App** |
 | 4 | 1 | Battery level is valid | **Captured** |
 | 4 | 4 | Searching for GPS | **App** |
@@ -177,6 +179,31 @@ closing `ad` was cut off because the escape used up its place.
 - **Readings jump about.** Averaging power and motor speed over about 4 seconds gives steadier
   numbers. Do not average the error code or battery level.
 
+## Charging
+
+**The motor we tested does not send its charging power.** Its own display showed 390 W, 49
+hours remaining and 64% while charging with the motor stopped. All 156 messages, over about
+63 seconds, were identical:
+
+```text
+ac000000220000000000000000000000004012c00000000000000000000046ad
+```
+
+| Bytes | Value | Meaning |
+|---:|---|---|
+| 3 | `00` | The charging flag is **not** set |
+| 4 | `22` | Battery level and GPS speed are valid, range and runtime are not |
+| 17 | `40` | 64%, the same as the display |
+| 18-19 | `12c0` | 48.00 V, the same as when not charging |
+| 20-21 | `0000` | 0 A, where 390 W at 48 V would be about 8 A |
+| 26-27 | `0000` | No runtime, although the display showed one |
+
+The bytes not known were all 0 too, so the charging power is not hidden in one of them. The
+display gets the figure some other way.
+
+This is one motor at one point in its charge. Other models or firmware may differ, and
+unplugging the charger during a capture has not been tried.
+
 ## How the phone apps differ
 
 | | Phone apps | This integration |
@@ -190,10 +217,12 @@ closing `ad` was cut off because the escape used up its place.
 
 ## What is not known
 
-- Whether motor speed, voltage, current and power match the motor's own display.
+- Whether motor speed, voltage, current and power match the motor's own display while the motor
+  runs. While charging, current and power do not.
 - What bytes 1-2, 5, 7-10, 13-16 and 28-29 are for, and the unused bits in bytes 3 and 4.
 - What exactly makes the motor send a range estimate.
-- What changes while charging, in reverse, underway or with an error.
+- What makes the motor set the charging flag, if anything does.
+- What changes in reverse, underway or with an error.
 - Where GPS speed comes from. It was flagged valid with no phone connected, so it seems to
   come from the motor.
 - Whether other motors or module versions use the same layout.

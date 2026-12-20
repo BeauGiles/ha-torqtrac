@@ -23,7 +23,7 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | GPS speed | sensor | knots, only when flagged valid |
 | Range | sensor | nautical miles, often unknown, see [Range and runtime](#range-and-runtime) |
 | Remaining runtime | sensor | minutes, often unknown, see [Range and runtime](#range-and-runtime) |
-| Charging | binary sensor | |
+| Charging | binary sensor | may stay off while charging, see [Charging](#charging) |
 | Motor running | binary sensor | on while there is motor speed or at least 10 W |
 | Fault | binary sensor | on when the error code is non-zero |
 | Error | diagnostic sensor | the error as text, with advice in the `what_to_do` attribute |
@@ -39,6 +39,17 @@ Entities update every 4 seconds while connected, with current, power and motor s
 over that time. Battery level, errors, charging and the motor starting or stopping show at once.
 
 No position has been found in the motor's messages, so there is no location or device tracker.
+
+### Charging
+
+- **Charging power is not available.** In a capture from a charging motor, its display showed
+  390 W but the Bluetooth data had 0 A, so **Power** would show 0 W.
+- **The Charging sensor may stay off.** The official app reads a charging flag, but this motor
+  did not set it while charging.
+- **To measure charging,** use a power-monitoring smart plug rated for the charger. It reads
+  the power at the wall, which includes the charger's losses.
+
+This was one motor. The [protocol document](docs/protocol.md#charging) has the details.
 
 ### Range and runtime
 
@@ -111,7 +122,8 @@ actions:
            or 'See the error code list.' }}
 ```
 
-Say when the motor has charged to 80%:
+Say when the motor has charged to 80%. This does not use the Charging sensor, because it
+[may stay off](#charging):
 
 ```yaml
 alias: Motor charged to 80%
@@ -119,10 +131,6 @@ triggers:
   - trigger: numeric_state
     entity_id: sensor.torq1_battery
     above: 79
-conditions:
-  - condition: state
-    entity_id: binary_sensor.torq1_charging
-    state: "on"
 actions:
   - action: notify.notify
     data:
@@ -177,13 +185,14 @@ free. To see these lines, set the `custom_components.torqeedo_torqtrac` log leve
 
 | Motor | Result |
 |---|---|
-| One TorqTrac module reporting 48 V | All 273 complete messages in a capture decoded. Not yet run live in Home Assistant. |
+| One TorqTrac module reporting 48 V | All complete messages in two captures decoded: 273 with the motor stopped and running, and 156 while charging. Not yet run live in Home Assistant. |
 
 If yours works, or does not, please open an issue with the motor and module model.
 
 ## Unverified
 
-None of the readings have been compared with a motor's own display yet. In particular:
+Only the battery level has been compared with a motor's own display, at one reading while
+charging, and it matched. Still to confirm:
 
 - **Motor speed** is inferred. The official apps never read it.
 - **Voltage and current** units are inferred from how the apps calculate power.
@@ -197,8 +206,9 @@ The [protocol document](docs/protocol.md#what-is-not-known) has the full list.
 
 The most useful test is three or four steady throttle settings, held for about 15 seconds
 each, with the watts and rpm the motor's own display shows at each. The phone app cannot be
-used at the same time, because the motor accepts one connection. Captures while charging, in
-reverse, underway or with an error showing help with the unknown bytes.
+used at the same time, because the motor accepts one connection. Captures in reverse,
+underway, with an error showing, or while the charger is plugged in and unplugged help with
+the unknown bytes.
 
 Home Assistant can make the capture itself, see [Recording raw data](#recording-raw-data). To
 capture without it, turn off the **Bluetooth connection** switch first.
