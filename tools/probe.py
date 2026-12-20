@@ -43,7 +43,7 @@ proto = importlib.util.module_from_spec(_spec)
 sys.modules["torqtrac_protocol"] = proto
 _spec.loader.exec_module(proto)
 
-# Frame bytes whose meaning is not known yet (see README "Unverified")
+# Frame bytes whose meaning is not known yet (see docs/protocol.md)
 UNKNOWN_BYTES = [0, 1, 2, 5, *range(7, 17), 28, 29]
 
 
@@ -55,7 +55,7 @@ def describe(d) -> str:
     return (
         f"{show(d.battery_percent, '%')}  {d.voltage:.2f}V  {d.current:.1f}A  "
         f"{d.power_w}W  {d.motor_rpm}rpm?  {show(d.speed_knots, 'kn')}  {show(d.range_nm, 'nm')}  "
-        f"{show(d.range_minutes, 'min')}  err={d.error_code}"
+        f"{show(d.range_minutes, 'min')}  err=0x{d.error_raw:02x}"
         + (f"  [{', '.join(flags)}]" if flags else "")
     )
 
@@ -174,7 +174,7 @@ def report(rec: Recorder) -> bool:
         print(f"         Speed:   {spread([f.speed_knots for f in fs])} kn")
         print(f"         Range:   {spread([f.range_nm for f in fs])} nm, "
               f"{spread([f.range_minutes for f in fs])} min")
-        print(f"         Error codes seen: {sorted({f.error_code for f in fs})}")
+        print(f"         Error bytes seen: {sorted({hex(f.error_raw) for f in fs})}")
 
         print("\n  Unknown bytes (index: values seen)")
         for i in UNKNOWN_BYTES:

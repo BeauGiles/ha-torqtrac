@@ -78,7 +78,7 @@ class TorqtracData:
     """One decoded message. Optional fields are None when the motor flags them invalid."""
 
     raw: bytes  # as received, before unescaping
-    error_code: int  # app shows the hex digits of byte 6 read as decimal (0x21 -> 21)
+    error_raw: int  # byte 6; 0 means no error
     charging: bool
     setup_mode: bool
     gps_searching: bool
@@ -89,6 +89,15 @@ class TorqtracData:
     speed_knots: float | None
     range_nm: float | None
     range_minutes: int | None
+
+    @property
+    def error_code(self) -> int | None:
+        """The hex digits of the error byte read as decimal, so 0x21 is code 21.
+
+        None if they are not a decimal number. Guessing one could name a different error.
+        """
+        digits = f"{self.error_raw:x}"
+        return int(digits) if digits.isdecimal() else None
 
     @property
     def voltage(self) -> float:
@@ -136,11 +145,6 @@ def average(frames: Sequence[TorqtracData]) -> TorqtracData:
     )
 
 
-def _error_code(byte: int) -> int:
-    text = f"{byte:x}"
-    return int(text) if text.isdigit() else byte
-
-
 def _estimate(data: bytes, i: int, battery_percent: int | None) -> int | None:
     """Read a range estimate. The motor flags 0 as valid when it has no estimate."""
     if battery_percent is None:
@@ -168,7 +172,7 @@ def parse_frame(frame: bytes) -> TorqtracData | None:
 
     return TorqtracData(
         raw=raw,
-        error_code=_error_code(frame[6]),
+        error_raw=frame[6],
         charging=_bit(frame, 3, 2),
         setup_mode=_bit(frame, 3, 3),
         gps_searching=_bit(frame, 4, 4),

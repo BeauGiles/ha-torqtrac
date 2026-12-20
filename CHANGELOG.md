@@ -2,7 +2,16 @@
 
 ## Unreleased
 
-- Add short advice for each error, in the error sensor's `what_to_do` attribute and the README.
+- Add short advice for each error, in the error sensor's `what_to_do` attribute.
+- Add two reference documents: the [error codes](docs/error-codes.md) and the [Bluetooth protocol](docs/protocol.md).
+- Fix some unlisted error values showing the name of a different error. They now show as an unlisted error, with the raw value in an attribute.
+- Fix the connection status getting stuck on Connecting when the Bluetooth connection switch is turned on twice.
+- Stop using a Home Assistant feature that will be removed in 2027.8.
+- Let a motor that was added by hand be discovered again after it is removed.
+- Log once when the motor is lost, with the reason, and once when it returns.
+- Add free connection slots to the diagnostics download.
+- Add icons, and link the device to its Bluetooth address.
+- Add example automations and removal steps to the README, and run Home Assistant tests on every change.
 - Add a Battery details missing sensor for when the motor has no valid battery level.
 - Bring the README up to date, including why range is often unknown and why a Shelly is not enough.
 - Fix readings staying at their last values when the motor goes quiet without disconnecting. Entities become unavailable after 30 seconds and the connection is reopened.
@@ -21,7 +30,7 @@
 - Fix readings stalling after a lost or stray notification put the two message halves out of step.
 - Fix valid frames being rejected when they contain escaped bytes.
 - Range and remaining runtime are unknown while the battery level is not valid, as in the official app.
-- Add error codes 83 to 85 to the README.
+- Add error codes 83 to 85.
 - Add `tools/probe.py`, a pass/fail check that runs on a Mac.
 
 ## 0.0.1

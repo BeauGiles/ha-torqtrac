@@ -77,7 +77,7 @@ async def main() -> None:
         print(
             f"{stamp} soc={d.battery_percent} V={d.voltage:.2f} A={d.current:.1f} "
             f"P={d.power_w}W spd={d.speed_knots}kn rng={d.range_nm}nm/{d.range_minutes}min "
-            f"err={d.error_code} chg={d.charging}\n         raw={frame.hex()}"
+            f"err=0x{d.error_raw:02x} chg={d.charging}\n         raw={frame.hex()}"
         )
 
     async with BleakClient(device) as client:

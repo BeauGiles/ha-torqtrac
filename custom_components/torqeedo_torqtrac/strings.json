@@ -67,7 +67,7 @@
           "code_83": "Software version error",
           "code_84": "Battery enumeration error",
           "code_85": "Battery cell imbalance",
-          "other": "Unlisted error, see the error code"
+          "other": "Unlisted error"
         }
       },
       "raw_frame": { "name": "Raw frame" },

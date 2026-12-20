@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
@@ -22,6 +22,7 @@ class TorqtracEntity(Entity):
     def device_info(self) -> DeviceInfo:
         return DeviceInfo(
             identifiers={(DOMAIN, self._device.address)},
+            connections={(CONNECTION_BLUETOOTH, self._device.address)},
             name=self._device.name,
             manufacturer=self._device.manufacturer or "Torqeedo",
             model=self._device.model,

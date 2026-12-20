@@ -1,0 +1,40 @@
+{
+  "entity": {
+    "sensor": {
+      "motor_rpm": {
+        "default": "mdi:fan"
+      },
+      "error": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "error_code": {
+        "default": "mdi:numeric"
+      },
+      "raw_frame": {
+        "default": "mdi:code-brackets"
+      },
+      "connection_status": {
+        "default": "mdi:bluetooth-settings"
+      }
+    },
+    "binary_sensor": {
+      "setup_mode": {
+        "default": "mdi:cog-outline"
+      },
+      "gps_searching": {
+        "default": "mdi:satellite-variant"
+      }
+    },
+    "switch": {
+      "bluetooth_connection": {
+        "default": "mdi:bluetooth-connect",
+        "state": {
+          "off": "mdi:bluetooth-off"
+        }
+      },
+      "recording": {
+        "default": "mdi:record-circle-outline"
+      }
+    }
+  }
+}

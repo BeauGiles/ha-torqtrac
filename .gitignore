@@ -4,3 +4,5 @@ capture*.jsonl
 probe*.jsonl
 .venv/
 .DS_Store
+.pytest_cache/
+.ruff_cache/

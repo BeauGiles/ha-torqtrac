@@ -6,18 +6,23 @@ import time
 from typing import Any
 
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
-from .device import TorqtracDevice
+from .device import TorqtracConfigEntry
+
+
+def _free_slots(scanner: Any) -> int | None:
+    """Connections an adapter or proxy has left. None if it does not say."""
+    get_allocations = getattr(scanner, "get_allocations", None)
+    allocations = get_allocations() if get_allocations else None
+    return allocations.free if allocations else None
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: TorqtracConfigEntry
 ) -> dict[str, Any]:
     """The Bluetooth address and adapter names are left out on purpose."""
-    device: TorqtracDevice = hass.data[DOMAIN][entry.entry_id]
+    device = entry.runtime_data
     seen_by = bluetooth.async_scanner_devices_by_address(
         hass, device.address, connectable=False
     )
@@ -33,7 +38,11 @@ async def async_get_config_entry_diagnostics(
             "model": device.model,
         },
         "heard_by": [
-            {"can_connect": s.scanner.connectable, "rssi": s.advertisement.rssi}
+            {
+                "can_connect": s.scanner.connectable,
+                "rssi": s.advertisement.rssi,
+                "free_slots": _free_slots(s.scanner),
+            }
             for s in seen_by
         ],
         "last_frame": device.data.raw.hex() if device.data else None,
