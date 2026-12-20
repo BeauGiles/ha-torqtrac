@@ -7,7 +7,7 @@
     python3 tools/capture.py --seconds 300 --out capture.jsonl
 
 Close the TorqTrac phone app first (the module accepts one connection).
-While it runs, change throttle / note what the phone app shows (battery %,
+While it runs, change throttle / note what the motor's own display shows (battery %,
 power W, speed, range) and write those readings down with the timestamps printed
 here; that is how voltage/current scaling and the unknown bytes get confirmed.
 """
@@ -77,7 +77,7 @@ async def main() -> None:
         print(
             f"{stamp} soc={d.battery_percent} V={d.voltage:.2f} A={d.current:.1f} "
             f"P={d.power_w}W spd={d.speed_knots}kn rng={d.range_nm}nm/{d.range_minutes}min "
-            f"err={d.error_code} chg={d.charging}\n         raw={frame.hex()}"
+            f"err=0x{d.error_raw:02x} chg={d.charging}\n         raw={frame.hex()}"
         )
 
     async with BleakClient(device) as client:

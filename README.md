@@ -6,10 +6,10 @@
 Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 **TorqTrac** Bluetooth LE telemetry locally - no cloud, no account.
 
-> **Status: experimental / untested on hardware.** The protocol was reverse-engineered
-> from the official Android app, and the author's motor had not arrived when this was
-> written. Expect to confirm a few unit scalings. See [Unverified](#unverified) and
-> please report what you see.
+> **Status: experimental.** The protocol was worked out from the official Android and iOS
+> apps, and the decoder reads every complete message in a capture from a real motor. The
+> integration itself has only run in Home Assistant with a simulated motor so far, and some
+> units are not confirmed. See [Unverified](#unverified) and please report what you see.
 
 ## Entities
 
@@ -21,26 +21,44 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Power | sensor | W, same formula as the app |
 | Motor speed | sensor | rpm (inferred, see [Unverified](#unverified)) |
 | GPS speed | sensor | knots, only when flagged valid |
-| Range | sensor | nautical miles, unknown when the motor has no estimate |
-| Remaining runtime | sensor | minutes, unknown when the motor has no estimate |
+| Range | sensor | nautical miles, often unknown, see [Range and runtime](#range-and-runtime) |
+| Remaining runtime | sensor | minutes, often unknown, see [Range and runtime](#range-and-runtime) |
 | Charging | binary sensor | |
-| Motor running | binary sensor | on while there is motor speed or battery current |
+| Motor running | binary sensor | on while there is motor speed or at least 10 W |
 | Fault | binary sensor | on when the error code is non-zero |
-| Error | diagnostic sensor | the error as text, such as "Motor overheated" |
-| Error code | diagnostic sensor | the number, see the list below |
+| Error | diagnostic sensor | the error as text, with advice in the `what_to_do` attribute |
+| Error code | diagnostic sensor | the number, or unknown if the motor sends something that is not a code, see [Error codes](docs/error-codes.md) |
+| Battery details missing | diagnostic binary sensor | on when the motor has no valid battery level, see [Range and runtime](#range-and-runtime) |
 | Setup mode, GPS searching | diagnostic binary sensors | |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
 | Bluetooth connection | switch | turn off to free the motor for the phone app |
 | Record Bluetooth data | switch | see [Recording raw data](#recording-raw-data) |
 
+Entities update every 4 seconds while connected, with current, power and motor speed averaged
+over that time. Battery level, errors, charging and the motor starting or stopping show at once.
+
+No position has been found in the motor's messages, so there is no location or device tracker.
+
+### Range and runtime
+
+- **Expect them to be unknown at the dock.** The official app describes range as a live
+  GPS-based estimate, so it probably needs the boat to be moving. In a capture from a
+  stationary motor, estimates appeared only now and then.
+- **If Battery details missing is on,** the battery may not have been entered during the
+  motor's setup. The official app says range cannot be shown until it has been. See the
+  motor's manual.
+
 ## Requirements
 
 - Home Assistant 2024.6 or newer with the Bluetooth integration working.
 - A Bluetooth adapter on the HA host **or** an
-  [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
-  within range of the motor's TorqTrac module. This is local BLE, so the boat has to be
-  near your proxy, such as at the dock.
+  [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) with active
+  connections, within range of the motor's TorqTrac module. This is local BLE, so the boat
+  has to be near it, such as at the dock. While connected, the motor uses one of the proxy's
+  connection slots.
+- **A Shelly is not enough.** Its Bluetooth relay only passes on broadcasts, and TorqTrac
+  sends its data over a connection.
 - The module accepts **one Bluetooth connection at a time**. To use the
   TorqTrac phone app, turn off the **Bluetooth connection** switch. Home Assistant
   disconnects and stays off, even after a restart, until you turn it back on. Close the
@@ -49,9 +67,13 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 
 ## Installation
 
-### HACS (custom repository)
-1. HACS > Integrations > menu > **Custom repositories**.
-2. Add `https://github.com/BeauGiles/ha-torqtrac`, category **Integration**.
+### Marketplace or HACS (custom repository)
+HACS became the Marketplace in Home Assistant 2026.11. Adding a custom repository there needs
+a connected GitHub account.
+
+1. Open **Settings > Marketplace**, or **HACS** on older versions.
+2. Add `https://github.com/BeauGiles/ha-torqtrac` as a custom repository, category
+   **Integration**.
 3. Install **Torqeedo TorqTrac**, then restart Home Assistant.
 
 ### Manual
@@ -60,9 +82,52 @@ directory and restart Home Assistant.
 
 ## Setup
 
-With the motor powered on and in range, it should appear under
+Close the phone app. With the motor powered on and in range, it should appear under
 **Settings > Devices & services** as a discovered device. Otherwise use
-**Add Integration > Torqeedo TorqTrac** and pick it from the list.
+**Add Integration > Torqeedo TorqTrac** and pick it from the list. If only a listen-only
+device such as a Shelly can hear the motor, setup says so.
+
+Home Assistant then connects by itself and stays connected while the motor is in range.
+
+## Example automations
+
+Replace `torq1` with your motor's name as it appears in the entity IDs.
+
+Send the error and the advice to your phone when a fault appears:
+
+```yaml
+alias: Motor fault
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.torq1_fault
+    from: "off"
+    to: "on"
+actions:
+  - action: notify.notify
+    data:
+      title: "Motor fault: {{ state_translated('sensor.torq1_error') }}"
+      message: >-
+        {{ state_attr('sensor.torq1_error', 'what_to_do')
+           or 'See the error code list.' }}
+```
+
+Say when the motor has charged to 80%:
+
+```yaml
+alias: Motor charged to 80%
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.torq1_battery
+    above: 79
+conditions:
+  - condition: state
+    entity_id: binary_sensor.torq1_charging
+    state: "on"
+actions:
+  - action: notify.notify
+    data:
+      message: The motor battery has reached 80%.
+```
 
 ## Recording raw data
 
@@ -87,29 +152,56 @@ integration rejects. It is off by default and stays on across restarts until you
 | Connected | Receiving from the motor. |
 | Connecting | Opening a connection. |
 | Connection failed, retrying | An adapter or proxy can hear the motor but could not connect. The signal may be weak, or the proxy may have no free connection slots. |
+| No data from the motor, retrying | It connected, but nothing valid arrived for 30 seconds. The motor may be in standby. |
 | Heard, but no adapter in range can connect | Only a listen-only device, such as a Shelly, can hear the motor. Put an ESPHome Bluetooth proxy near it. |
 | Not found | Nothing can hear the motor. It may be off, out of range, or connected to the phone app. |
 | Turned off | The **Bluetooth connection** switch is off. |
 
-Home Assistant rechecks at least every 2 minutes, so the status can lag by about that long.
+Home Assistant connects as soon as an adapter or proxy hears the motor. Otherwise it rechecks
+at least every 2 minutes, so the status can lag by about that long.
+
+The log has one line when the motor is lost and one when it returns. On Home Assistant 2026.6
+or newer the first also names your adapters and proxies, with the connection slots each has
+free. To see these lines, set the `custom_components.torqeedo_torqtrac` log level to `info`.
+
+## Removing the integration
+
+1. Open **Settings > Devices & services > Torqeedo TorqTrac**.
+2. Open the menu beside the motor's entry and choose **Delete**. This also deletes its
+   recordings. The motor may then show up again as discovered, which you can ignore.
+3. Remove **Torqeedo TorqTrac** in the Marketplace or HACS, or delete
+   `config/custom_components/torqeedo_torqtrac` if you installed it manually.
+4. Restart Home Assistant.
+
+## Tested motors
+
+| Motor | Result |
+|---|---|
+| One TorqTrac module reporting 48 V | All 273 complete messages in a capture decoded. Not yet run live in Home Assistant. |
+
+If yours works, or does not, please open an issue with the motor and module model.
 
 ## Unverified
 
-These come from reading decompiled code rather than from a live motor:
+None of the readings have been compared with a motor's own display yet. In particular:
 
-- **Voltage = raw / 100 V, current = raw / 10 A.** The app computes watts as
-  `(raw_v * raw_a + 500) / 1000`, which only gives watts with these scalings.
-  Current is parsed as signed (the app treats it as unsigned).
-- **Motor speed = bytes 11-12 in rpm.** They are 0 at idle and reached 1,837 under
-  throttle in a real capture. The official apps never read them.
-- **Voltage** stayed at exactly 48.00 V under load in that capture, so it may be a nominal
+- **Motor speed** is inferred. The official apps never read it.
+- **Voltage and current** units are inferred from how the apps calculate power.
+- **Voltage** stayed at exactly 48.00 V under load in the capture, so it may be a nominal
   value. Power would then be an estimate.
-- **GPS speed** was flagged valid with no phone connected, so it appears to come from the
-  motor. It has not been checked underway.
-- The meaning of bytes 1-2, 5, 7-10, 13-16 and 28-29. They were always 0 in that capture.
-- Behaviour on motors / module firmware other than the one the app targets.
+- **GPS speed, range and runtime** have not been checked underway.
 
-## Help confirm it - capture data
+The [protocol document](docs/protocol.md#what-is-not-known) has the full list.
+
+## Help confirm it
+
+The most useful test is three or four steady throttle settings, held for about 15 seconds
+each, with the watts and rpm the motor's own display shows at each. The phone app cannot be
+used at the same time, because the motor accepts one connection. Captures while charging, in
+reverse, underway or with an error showing help with the unknown bytes.
+
+Home Assistant can make the capture itself, see [Recording raw data](#recording-raw-data). To
+capture without it, turn off the **Bluetooth connection** switch first.
 
 On a Mac with [uv](https://docs.astral.sh/uv/), the probe checks scan, connection, GATT
 layout and frame decoding, then prints a pass/fail report and saves a log:
@@ -130,88 +222,33 @@ python3 tools/capture.py --seconds 300
 ```
 
 It prints the GATT table, decoded frames, and appends raw notifications to
-`capture.jsonl`. While it runs, write down what the phone app shows (battery %, watts,
-speed, range) at idle and under throttle. Then open an issue with the capture,
-your notes, and your motor/module model. Enabling the **Raw frame** sensor and
-debug logging (`logger: logs: custom_components.torqeedo_torqtrac: debug`) also helps.
+`capture.jsonl`. Then open an issue with the capture, your notes, and your motor and module
+model. If the integration will not connect, the diagnostics download and debug logging
+(`logger: logs: custom_components.torqeedo_torqtrac: debug`) help too.
 
-## Protocol notes
+## Reference documents
 
-Derived from the Android app's `BluetoothLeService`, `TorqeedoBusMessage` and `CRC8`.
-The iOS app (1.6.5) reads the same fields at the same offsets. The `AE` escaping comes
-from a real capture; the iOS app does not undo it and drops those frames.
+These are useful without Home Assistant too:
 
-- Service `746f7271-7472-6163-5f64-6973706c6179` (ASCII `torqtrac_displ`+`ay`).
-  Notify characteristics `746f7271-7472-6163-5f64-6973706c5f31` and `...5f32`.
-- Each message arrives as two notifications, display-1 and then display-2, about every
-  0.4 s. Concatenate them.
-- Frames start with `AC` and end with `AD`. A byte equal to `AC`, `AD` or `AE` in between
-  is sent as `AE` followed by the byte XOR `0x80`. Undo this first; offsets below are for
-  the unescaped frame of at least 31 bytes.
-- CRC-8 (Dallas/Maxim, poly 0x31 reflected) over bytes 1-29 must equal byte 30.
-- Byte 3: bit 2 charging, bit 3 setup mode.
-- Byte 4: bit 1 battery valid, bit 4 GPS searching, bit 5 speed valid,
-  bit 6 range (nm) valid, bit 7 range (min) valid.
-- Byte 6: error code (its hex digits are read as decimal, so `0x21` means code 21).
-- The iOS app ignores both range values unless the battery is valid. It shows power and
-  range averaged over the last 10 messages (about 4 s), so hold the throttle steady when
-  comparing readings.
-- Bytes 11-12 are probably motor rpm (not read by the apps).
-- The motor often sends range and runtime as 0 but flagged valid. The integration treats
-  that as no estimate unless the battery is at 0%.
-- Byte 17 battery %; 18-19 voltage; 20-21 current; 22-23 speed (/100 knots);
-  24-25 range (/10 nm); 26-27 range (minutes). 16-bit values are big-endian.
-- The app only listens; it never writes to the motor. This integration is read-only too.
-
-### Error codes
-
-From the official app's error messages. The **Error code** sensor shows the number; **Fault** turns on for any non-zero code.
-
-| Code | Meaning |
-|---:|---|
-| 02 | Motor overheated |
-| 03 / 04 | Motor tipped during operation |
-| 05 | Motor or propeller blocked |
-| 06 | Low voltage |
-| 07 | Motor overcurrent |
-| 08 | Circuitry overheated |
-| 21 | Incorrect tiller or remote throttle calibration |
-| 22 | Magnetic sensor error |
-| 23 | Throttle out of alignment |
-| 30 | Motor communication error |
-| 32 | Tiller or remote throttle communication error |
-| 33 | General communication error |
-| 41 / 42 | Incorrect charging voltage |
-| 43 | Battery empty |
-| 45 | Battery overcurrent |
-| 46 | Temperature error |
-| 48 | Charging temperature error |
-| 70 | Battery charging error |
-| 71 | Battery temperature error |
-| 72 | Battery circuitry overheated |
-| 73 | Battery overcurrent |
-| 74 | Charging error |
-| 75 | Pyro-fuse blown |
-| 76 | Low voltage |
-| 77 | Voltage too high during charging |
-| 78 | Battery over-charged |
-| 79 | Electronic battery malfunction |
-| 80 | Deep discharge |
-| 81 | Water sensor deployed |
-| 82 | Battery charge imbalance |
-| 83 | Software version error |
-| 84 | Battery enumeration error |
-| 85 | Battery cell imbalance |
+- **[Error codes](docs/error-codes.md):** every code, what it means and what to do.
+- **[Bluetooth protocol](docs/protocol.md):** how to connect, the message layout and real
+  examples worked through.
 
 ## Development
+
+The message parser (`protocol.py`) does not need Home Assistant. Its tests, and the checks
+that keep the documents in step with the code, run with plain Python:
 
 ```bash
 python3 tests/test_protocol.py
 ```
 
-The frame parser (`protocol.py`) has no Home Assistant dependency and is unit tested.
-The HA glue (`device.py`, platforms, config flow) has been run in Home Assistant with a
-simulated motor, but not yet with a real one.
+The rest is tested in Home Assistant with a simulated motor. With
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+uv run --no-project --python 3.14 --with-requirements tests/ha/requirements.txt pytest tests/ha
+```
 
 ## Disclaimer
 

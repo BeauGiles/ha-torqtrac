@@ -5,20 +5,22 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_CONNECTION_ENABLED, CONF_RECORDING, DOMAIN
-from .device import TorqtracDevice
+from .const import CONF_CONNECTION_ENABLED, CONF_RECORDING
+from .device import TorqtracConfigEntry, TorqtracDevice
 from .entity import TorqtracEntity
+
+# The motor pushes its data and the switches have their own lock
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: TorqtracConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    device: TorqtracDevice = hass.data[DOMAIN][entry.entry_id]
+    device = entry.runtime_data
     async_add_entities(
         [TorqtracConnectionSwitch(device, entry), TorqtracRecordingSwitch(device, entry)]
     )
@@ -30,7 +32,7 @@ class TorqtracConnectionSwitch(TorqtracEntity, SwitchEntity):
     _attr_translation_key = "bluetooth_connection"
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, device: TorqtracDevice, entry: ConfigEntry) -> None:
+    def __init__(self, device: TorqtracDevice, entry: TorqtracConfigEntry) -> None:
         super().__init__(device, "bluetooth_connection")
         self._entry = entry
 
@@ -63,7 +65,7 @@ class TorqtracRecordingSwitch(TorqtracEntity, SwitchEntity):
     _attr_translation_key = "recording"
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, device: TorqtracDevice, entry: ConfigEntry) -> None:
+    def __init__(self, device: TorqtracDevice, entry: TorqtracConfigEntry) -> None:
         super().__init__(device, "recording")
         self._entry = entry
 

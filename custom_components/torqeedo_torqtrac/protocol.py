@@ -10,7 +10,8 @@ must be confirmed against a real motor.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 SERVICE_UUID = "746f7271-7472-6163-5f64-6973706c6179"  # ASCII "torqtrac_display"
 CHAR_DISPLAY_1 = "746f7271-7472-6163-5f64-6973706c5f31"
@@ -25,6 +26,9 @@ MIN_FRAME_LEN = 31  # CRC lives at index 30
 CRC_START = 1
 CRC_LEN = 29  # CRC covers bytes 1..29
 CRC_INDEX = 30
+
+# Both official apps count the motor as running from this power when recording a trip
+RUNNING_MIN_WATTS = 10
 
 # Messages are framed as AC ... AD. A payload or CRC byte equal to AC, AD or AE is sent
 # as AE followed by the byte XOR 0x80, which shifts everything after it by one.
@@ -74,7 +78,7 @@ class TorqtracData:
     """One decoded message. Optional fields are None when the motor flags them invalid."""
 
     raw: bytes  # as received, before unescaping
-    error_code: int  # app shows the hex digits of byte 6 read as decimal (0x21 -> 21)
+    error_raw: int  # byte 6; 0 means no error
     charging: bool
     setup_mode: bool
     gps_searching: bool
@@ -87,6 +91,15 @@ class TorqtracData:
     range_minutes: int | None
 
     @property
+    def error_code(self) -> int | None:
+        """The hex digits of the error byte read as decimal, so 0x21 is code 21.
+
+        None if they are not a decimal number. Guessing one could name a different error.
+        """
+        digits = f"{self.error_raw:x}"
+        return int(digits) if digits.isdecimal() else None
+
+    @property
     def voltage(self) -> float:
         return self.voltage_raw / 100
 
@@ -95,9 +108,14 @@ class TorqtracData:
         return self.current_raw / 10
 
     @property
+    def battery_info_missing(self) -> bool:
+        # The official app takes this to mean that the battery was never set up.
+        return self.battery_percent is None
+
+    @property
     def motor_running(self) -> bool:
         # Either value can drop to 0 for a message while the motor turns.
-        return self.motor_rpm > 0 or self.current_raw > 0
+        return self.motor_rpm > 0 or self.power_w >= RUNNING_MIN_WATTS
 
     @property
     def power_w(self) -> int:
@@ -107,9 +125,24 @@ class TorqtracData:
         return (self.voltage_raw * self.current_raw + 500) // 1000
 
 
-def _error_code(byte: int) -> int:
-    text = f"{byte:x}"
-    return int(text) if text.isdigit() else byte
+def average(frames: Sequence[TorqtracData]) -> TorqtracData:
+    """Combine consecutive messages into one reading.
+
+    Current and rpm jump about, so they are averaged. The motor sends range estimates
+    only now and then, so the newest one is kept. Everything else is the latest value.
+    """
+
+    def newest(name: str):
+        values = (getattr(f, name) for f in reversed(frames))
+        return next((v for v in values if v is not None), None)
+
+    return replace(
+        frames[-1],
+        current_raw=round(sum(f.current_raw for f in frames) / len(frames)),
+        motor_rpm=round(sum(f.motor_rpm for f in frames) / len(frames)),
+        range_nm=newest("range_nm"),
+        range_minutes=newest("range_minutes"),
+    )
 
 
 def _estimate(data: bytes, i: int, battery_percent: int | None) -> int | None:
@@ -139,7 +172,7 @@ def parse_frame(frame: bytes) -> TorqtracData | None:
 
     return TorqtracData(
         raw=raw,
-        error_code=_error_code(frame[6]),
+        error_raw=frame[6],
         charging=_bit(frame, 3, 2),
         setup_mode=_bit(frame, 3, 3),
         gps_searching=_bit(frame, 4, 4),

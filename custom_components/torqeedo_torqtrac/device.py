@@ -12,10 +12,13 @@ from bleak.backends.device import BLEDevice
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
 from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
+    DOMAIN,
     RECONNECT_MAX,
     RECONNECT_MIN,
     SIGNAL_UPDATE,
@@ -24,8 +27,10 @@ from .const import (
     STATUS_CONNECTING,
     STATUS_FAILED,
     STATUS_LISTEN_ONLY,
+    STATUS_NO_DATA,
     STATUS_NOT_FOUND,
     STATUS_OFF,
+    UPDATE_INTERVAL,
 )
 from .protocol import (
     CHAR_DISPLAY_1,
@@ -34,6 +39,7 @@ from .protocol import (
     CHAR_MODEL,
     FrameAssembler,
     TorqtracData,
+    average,
     parse_frame,
 )
 from .recorder import Recorder
@@ -41,11 +47,30 @@ from .recorder import Recorder
 _LOGGER = logging.getLogger(__name__)
 
 
+class NoDataError(Exception):
+    """The link is up but the motor has gone quiet."""
+
+
+def _state_key(data: TorqtracData) -> tuple:
+    """Values that are shown at once when they change, not at the next update."""
+    return (
+        data.battery_percent,
+        data.error_raw,
+        data.charging,
+        data.setup_mode,
+        data.gps_searching,
+        data.motor_running,
+    )
+
+
 class TorqtracDevice:
     """Holds a persistent notify subscription and the latest decoded frame."""
 
-    def __init__(self, hass: HomeAssistant, address: str, name: str) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry_id: str, address: str, name: str
+    ) -> None:
         self.hass = hass
+        self._entry_id = entry_id
         self.address = address
         self.name = name
         self.data: TorqtracData | None = None
@@ -59,6 +84,11 @@ class TorqtracDevice:
         self.manufacturer: str | None = None
         self.model: str | None = None
         self._assembler = FrameAssembler()
+        self._window: list[TorqtracData] = []
+        self._last_key: tuple | None = None  # None publishes the next frame at once
+        self._last_publish = 0.0
+        self._logged_lost = False
+        self._wake = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self._enable_lock = asyncio.Lock()
@@ -81,7 +111,8 @@ class TorqtracDevice:
         async with self._enable_lock:
             self.enabled = enabled
             if enabled:
-                self.status = STATUS_CONNECTING
+                if not self._task:  # already running if it was on before
+                    self.status = STATUS_CONNECTING
                 await self.async_start()
             else:
                 await self.async_stop()
@@ -105,6 +136,7 @@ class TorqtracDevice:
             except asyncio.CancelledError:
                 pass
             self._task = None
+        self._logged_lost = False
 
     # -- internals -----------------------------------------------------------
 
@@ -115,6 +147,17 @@ class TorqtracDevice:
         if status != self.status:
             self.status = status
             self._notify()
+
+    def _log_lost(self, reason: str) -> None:
+        """Log once when the motor is lost. _on_notification logs its return."""
+        if self._logged_lost:
+            return
+        self._logged_lost = True
+        # Added in Home Assistant 2026.6. It names the adapters and says how many slots they have free.
+        if explain := getattr(bluetooth, "async_address_reachability_diagnostics", None):
+            intent = bluetooth.BluetoothReachabilityIntent.CONNECTION
+            reason = f"{reason} ({explain(self.hass, self.address, intent)})"
+        _LOGGER.info("%s is unavailable: %s", self.name, reason)
 
     @callback
     def _on_notification(self, char, payload: bytearray) -> None:
@@ -128,13 +171,40 @@ class TorqtracDevice:
         if parsed is None:
             _LOGGER.debug("Dropped frame (short or bad CRC): %s", frame.hex())
             return
-        self.data = parsed
-        self.last_update = time.monotonic()
-        self._notify()
+        if self._logged_lost:
+            self._logged_lost = False
+            _LOGGER.info("%s is available again", self.name)
+        now = self.last_update = time.monotonic()
+        key = _state_key(parsed)
+        changed = key != self._last_key
+        if changed:
+            # Do not average across a change such as the motor starting.
+            self._last_key = key
+            self._window = []
+        self._window.append(parsed)
+        if changed or now - self._last_publish >= UPDATE_INTERVAL:
+            self.data = average(self._window)
+            self._window = []
+            self._last_publish = now
+            self._notify()
 
     async def _run(self) -> None:
+        # Wakes the wait below as soon as something that can connect hears the motor
+        unsub = bluetooth.async_register_callback(
+            self.hass,
+            lambda _info, _change: self._wake.set(),
+            bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+            bluetooth.BluetoothScanningMode.ACTIVE,
+        )
+        try:
+            await self._connect_loop()
+        finally:
+            unsub()
+
+    async def _connect_loop(self) -> None:
         delay = RECONNECT_MIN
         while not self._stop.is_set():
+            self._wake.clear()
             ble_device = bluetooth.async_ble_device_from_address(
                 self.hass, self.address, connectable=True
             )
@@ -143,9 +213,13 @@ class TorqtracDevice:
                     self.hass, self.address, connectable=False
                 )
                 self._set_status(STATUS_LISTEN_ONLY if heard else STATUS_NOT_FOUND)
-                await self._sleep(delay)
-                delay = min(delay * 2, RECONNECT_MAX)
+                self._log_lost(
+                    "only listen-only devices can hear it" if heard else "nothing can hear it"
+                )
+                woken = await self._wait(self._wake, delay)
+                delay = RECONNECT_MIN if woken else min(delay * 2, RECONNECT_MAX)
                 continue
+            started = time.monotonic()
             self._set_status(STATUS_CONNECTING)
             try:
                 await self._session(ble_device)
@@ -155,22 +229,31 @@ class TorqtracDevice:
                 raise
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("TorqTrac %s connection error: %s", self.address, err)
-                self.status = STATUS_FAILED
+                quiet = isinstance(err, NoDataError)
+                self.status = STATUS_NO_DATA if quiet else STATUS_FAILED
                 self.last_error = f"{type(err).__name__}: {err}".replace(
                     self.address, "**REDACTED**"
                 )
-                delay = min(delay * 2, RECONNECT_MAX)
+                self._log_lost(self.last_error)
+                # Start again from a short wait if this connection did deliver data.
+                worked = self.last_update > started
+                delay = RECONNECT_MIN if worked else min(delay * 2, RECONNECT_MAX)
             finally:
                 self.connected = False
                 self._assembler = FrameAssembler()
+                self._window = []
+                self._last_key = None
                 self._notify()
-            await self._sleep(delay)
+            await self._wait(self._stop, delay)
 
-    async def _sleep(self, seconds: float) -> None:
+    @staticmethod
+    async def _wait(event: asyncio.Event, seconds: float) -> bool:
+        """Wait for the event. False if the time ran out first."""
         try:
-            await asyncio.wait_for(self._stop.wait(), seconds)
-        except asyncio.TimeoutError:
-            pass
+            await asyncio.wait_for(event.wait(), seconds)
+        except TimeoutError:
+            return False
+        return True
 
     async def _session(self, ble_device: BLEDevice) -> None:
         disconnected = asyncio.Event()
@@ -193,11 +276,14 @@ class TorqtracDevice:
             self.recorder.add("event", event="connected")
             _LOGGER.debug("TorqTrac %s connected", self.address)
             self._notify()
-            stop_wait = asyncio.create_task(self._stop.wait())
-            dc_wait = asyncio.create_task(disconnected.wait())
-            await asyncio.wait({stop_wait, dc_wait}, return_when=asyncio.FIRST_COMPLETED)
-            stop_wait.cancel()
-            dc_wait.cancel()
+            connected_at = time.monotonic()
+            while True:
+                quiet_since = max(self.last_update, connected_at)
+                remaining = quiet_since + STALE_AFTER - time.monotonic()
+                if remaining <= 0:
+                    raise NoDataError(f"no valid data for {STALE_AFTER} seconds")
+                if await self._wait(disconnected, remaining):
+                    break
         finally:
             self.recorder.add("event", event="disconnected")
             await client.disconnect()
@@ -209,3 +295,15 @@ class TorqtracDevice:
                 setattr(self, attr, bytes(value).decode(errors="replace").strip("\x00 "))
             except Exception:  # noqa: BLE001 - optional
                 pass
+        # The entities registered the device before this was known.
+        if self.manufacturer or self.model:
+            dr.async_get(self.hass).async_get_or_create(
+                config_entry_id=self._entry_id,
+                identifiers={(DOMAIN, self.address)},
+                manufacturer=self.manufacturer or "Torqeedo",
+                model=self.model,
+                name=self.name,
+            )
+
+
+type TorqtracConfigEntry = ConfigEntry[TorqtracDevice]

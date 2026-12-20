@@ -10,15 +10,16 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
-from .device import TorqtracDevice
+from .device import TorqtracConfigEntry, TorqtracDevice
 from .entity import TorqtracEntity
 from .protocol import TorqtracData
+
+# The motor pushes its data and the switches have their own lock
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,7 +41,13 @@ BINARY_SENSORS: tuple[TorqtracBinaryDescription, ...] = (
     TorqtracBinaryDescription(
         key="problem",
         device_class=BinarySensorDeviceClass.PROBLEM,
-        value_fn=lambda d: d.error_code != 0,
+        value_fn=lambda d: d.error_raw != 0,
+    ),
+    TorqtracBinaryDescription(
+        key="battery_info_missing",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.battery_info_missing,
     ),
     TorqtracBinaryDescription(
         key="setup_mode",
@@ -56,9 +63,9 @@ BINARY_SENSORS: tuple[TorqtracBinaryDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: TorqtracConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    device: TorqtracDevice = hass.data[DOMAIN][entry.entry_id]
+    device = entry.runtime_data
     async_add_entities(TorqtracBinary(device, desc) for desc in BINARY_SENSORS)
 
 

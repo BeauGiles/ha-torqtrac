@@ -12,7 +12,6 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
     REVOLUTIONS_PER_MINUTE,
@@ -27,15 +26,20 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, STATUSES
-from .device import TorqtracDevice
+from .advice import ERROR_ADVICE
+from .const import STATUSES
+from .device import TorqtracConfigEntry, TorqtracDevice
 from .entity import TorqtracEntity
 from .protocol import TorqtracData
+
+# The motor pushes its data and the switches have their own lock
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
 class TorqtracSensorDescription(SensorEntityDescription):
     value_fn: Callable[[TorqtracData], Any]
+    attributes_fn: Callable[[TorqtracData], dict[str, Any]] | None = None
 
 
 # Codes the official app has a message for. The texts are in strings.json.
@@ -125,6 +129,10 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
         options=["none", *(f"code_{c}" for c in ERROR_CODES), "other"],
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: _error_key(d.error_code),
+        attributes_fn=lambda d: {
+            "what_to_do": ERROR_ADVICE.get(d.error_code),
+            "raw_value": f"0x{d.error_raw:02X}",
+        },
     ),
     TorqtracSensorDescription(
         key="raw_frame",
@@ -136,9 +144,9 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: TorqtracConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    device: TorqtracDevice = hass.data[DOMAIN][entry.entry_id]
+    device = entry.runtime_data
     async_add_entities(
         [TorqtracStatusSensor(device), *(TorqtracSensor(device, d) for d in SENSORS)]
     )
@@ -176,3 +184,10 @@ class TorqtracSensor(TorqtracEntity, SensorEntity):
     def native_value(self):
         data = self._device.data
         return None if data is None else self.entity_description.value_fn(data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        data = self._device.data
+        if data is None or self.entity_description.attributes_fn is None:
+            return None
+        return self.entity_description.attributes_fn(data)
