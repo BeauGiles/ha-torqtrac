@@ -80,9 +80,23 @@ class ProtocolTests(unittest.TestCase):
         d = protocol.parse_frame(build_frame(rpm=1837))
         self.assertEqual(d.motor_rpm, 1837)
         self.assertTrue(d.motor_running)
-        self.assertTrue(protocol.parse_frame(build_frame(a=15)).motor_running)
+        self.assertTrue(protocol.parse_frame(build_frame(v=4800, a=15)).motor_running)
+        self.assertFalse(protocol.parse_frame(build_frame(v=4800, a=1)).motor_running)
         self.assertFalse(protocol.parse_frame(build_frame()).motor_running)
-        self.assertFalse(protocol.parse_frame(build_frame(a=-15)).motor_running)
+        self.assertFalse(protocol.parse_frame(build_frame(v=4800, a=-15)).motor_running)
+
+    def test_average(self):
+        flags = (1 << 1) | (1 << 6)
+        frames = [
+            protocol.parse_frame(build_frame(b4=flags, pct=58, v=4800, **kw))
+            for kw in ({"a": 10, "rpm": 1000, "rng": 300}, {"a": 20, "rpm": 1200}, {"a": 33})
+        ]
+        d = protocol.average(frames)
+        self.assertEqual(d.current_raw, 21)
+        self.assertEqual(d.motor_rpm, 733)
+        self.assertEqual(d.range_nm, 30)
+        self.assertIsNone(d.range_minutes)
+        self.assertEqual(d.raw, frames[-1].raw)
 
     def test_flags(self):
         d = protocol.parse_frame(build_frame(b3=(1 << 2) | (1 << 3), b4=1 << 4))

@@ -10,7 +10,8 @@ must be confirmed against a real motor.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 SERVICE_UUID = "746f7271-7472-6163-5f64-6973706c6179"  # ASCII "torqtrac_display"
 CHAR_DISPLAY_1 = "746f7271-7472-6163-5f64-6973706c5f31"
@@ -25,6 +26,9 @@ MIN_FRAME_LEN = 31  # CRC lives at index 30
 CRC_START = 1
 CRC_LEN = 29  # CRC covers bytes 1..29
 CRC_INDEX = 30
+
+# The Android app counts the motor as running from this power when it records a trip
+RUNNING_MIN_WATTS = 10
 
 # Messages are framed as AC ... AD. A payload or CRC byte equal to AC, AD or AE is sent
 # as AE followed by the byte XOR 0x80, which shifts everything after it by one.
@@ -97,7 +101,7 @@ class TorqtracData:
     @property
     def motor_running(self) -> bool:
         # Either value can drop to 0 for a message while the motor turns.
-        return self.motor_rpm > 0 or self.current_raw > 0
+        return self.motor_rpm > 0 or self.power_w >= RUNNING_MIN_WATTS
 
     @property
     def power_w(self) -> int:
@@ -105,6 +109,26 @@ class TorqtracData:
         # if voltage is 0.01 V and current is 0.1 A, which is what supports the
         # INFERRED scaling above.
         return (self.voltage_raw * self.current_raw + 500) // 1000
+
+
+def average(frames: Sequence[TorqtracData]) -> TorqtracData:
+    """Combine consecutive messages into one reading.
+
+    Current and rpm jump about, so they are averaged. The motor sends range estimates
+    only now and then, so the newest one is kept. Everything else is the latest value.
+    """
+
+    def newest(name: str):
+        values = (getattr(f, name) for f in reversed(frames))
+        return next((v for v in values if v is not None), None)
+
+    return replace(
+        frames[-1],
+        current_raw=round(sum(f.current_raw for f in frames) / len(frames)),
+        motor_rpm=round(sum(f.motor_rpm for f in frames) / len(frames)),
+        range_nm=newest("range_nm"),
+        range_minutes=newest("range_minutes"),
+    )
 
 
 def _error_code(byte: int) -> int:

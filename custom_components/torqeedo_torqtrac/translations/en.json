@@ -78,6 +78,7 @@
           "connecting": "Connecting",
           "connected": "Connected",
           "failed": "Connection failed, retrying",
+          "no_data": "No data from the motor, retrying",
           "listen_only": "Heard, but no adapter in range can connect",
           "not_found": "Not found"
         }

@@ -24,7 +24,7 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Range | sensor | nautical miles, unknown when the motor has no estimate |
 | Remaining runtime | sensor | minutes, unknown when the motor has no estimate |
 | Charging | binary sensor | |
-| Motor running | binary sensor | on while there is motor speed or battery current |
+| Motor running | binary sensor | on while there is motor speed or at least 10 W |
 | Fault | binary sensor | on when the error code is non-zero |
 | Error | diagnostic sensor | the error as text, such as "Motor overheated" |
 | Error code | diagnostic sensor | the number, see the list below |
@@ -33,6 +33,9 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
 | Bluetooth connection | switch | turn off to free the motor for the phone app |
 | Record Bluetooth data | switch | see [Recording raw data](#recording-raw-data) |
+
+Entities update every 4 seconds while connected, with current, power and motor speed averaged
+over that time. Battery level, errors, charging and the motor starting or stopping show at once.
 
 ## Requirements
 
@@ -87,11 +90,13 @@ integration rejects. It is off by default and stays on across restarts until you
 | Connected | Receiving from the motor. |
 | Connecting | Opening a connection. |
 | Connection failed, retrying | An adapter or proxy can hear the motor but could not connect. The signal may be weak, or the proxy may have no free connection slots. |
+| No data from the motor, retrying | It connected, but nothing valid arrived for 30 seconds. The motor may be in standby. |
 | Heard, but no adapter in range can connect | Only a listen-only device, such as a Shelly, can hear the motor. Put an ESPHome Bluetooth proxy near it. |
 | Not found | Nothing can hear the motor. It may be off, out of range, or connected to the phone app. |
 | Turned off | The **Bluetooth connection** switch is off. |
 
-Home Assistant rechecks at least every 2 minutes, so the status can lag by about that long.
+Home Assistant connects as soon as an adapter or proxy hears the motor. Otherwise it rechecks
+at least every 2 minutes, so the status can lag by about that long.
 
 ## Unverified
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix readings staying at their last values when the motor goes quiet without disconnecting. Entities become unavailable after 30 seconds and the connection is reopened.
+- Fix the manufacturer and model not being shown for the device.
+- Update entities every 4 seconds, with current, power and motor speed averaged, instead of on every message. Important changes still show at once.
+- Connect as soon as the motor is heard instead of waiting up to 2 minutes.
 - Add a Record Bluetooth data switch that saves everything the motor sends, up to a size limit.
 - Add a diagnostics download with connection details and the recording, and `tools/extract.py` to unpack it.
 - Add motor speed (rpm) and motor running. The rpm reading is inferred from a real capture and not yet confirmed.
