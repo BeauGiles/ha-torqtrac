@@ -88,6 +88,7 @@
       "charging": { "name": "Charging" },
       "motor_running": { "name": "Motor running" },
       "problem": { "name": "Fault" },
+      "battery_info_missing": { "name": "Battery details missing" },
       "setup_mode": { "name": "Setup mode" },
       "gps_searching": { "name": "GPS searching" }
     },

@@ -43,6 +43,12 @@ BINARY_SENSORS: tuple[TorqtracBinaryDescription, ...] = (
         value_fn=lambda d: d.error_code != 0,
     ),
     TorqtracBinaryDescription(
+        key="battery_info_missing",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.battery_info_missing,
+    ),
+    TorqtracBinaryDescription(
         key="setup_mode",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d.setup_mode,

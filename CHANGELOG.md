@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add short advice for each error, in the error sensor's `what_to_do` attribute and the README.
+- Add a Battery details missing sensor for when the motor has no valid battery level.
+- Bring the README up to date, including why range is often unknown and why a Shelly is not enough.
 - Fix readings staying at their last values when the motor goes quiet without disconnecting. Entities become unavailable after 30 seconds and the connection is reopened.
 - Fix the manufacturer and model not being shown for the device.
 - Update entities every 4 seconds, with current, power and motor speed averaged, instead of on every message. Important changes still show at once.

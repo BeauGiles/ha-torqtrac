@@ -27,6 +27,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .advice import ERROR_ADVICE
 from .const import DOMAIN, STATUSES
 from .device import TorqtracDevice
 from .entity import TorqtracEntity
@@ -36,6 +37,7 @@ from .protocol import TorqtracData
 @dataclass(frozen=True, kw_only=True)
 class TorqtracSensorDescription(SensorEntityDescription):
     value_fn: Callable[[TorqtracData], Any]
+    attributes_fn: Callable[[TorqtracData], dict[str, Any]] | None = None
 
 
 # Codes the official app has a message for. The texts are in strings.json.
@@ -125,6 +127,7 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
         options=["none", *(f"code_{c}" for c in ERROR_CODES), "other"],
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: _error_key(d.error_code),
+        attributes_fn=lambda d: {"what_to_do": ERROR_ADVICE.get(d.error_code)},
     ),
     TorqtracSensorDescription(
         key="raw_frame",
@@ -176,3 +179,10 @@ class TorqtracSensor(TorqtracEntity, SensorEntity):
     def native_value(self):
         data = self._device.data
         return None if data is None else self.entity_description.value_fn(data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        data = self._device.data
+        if data is None or self.entity_description.attributes_fn is None:
+            return None
+        return self.entity_description.attributes_fn(data)

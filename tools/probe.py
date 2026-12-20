@@ -18,7 +18,7 @@ as the Claude app.
 Close the TorqTrac phone app first: the module accepts one connection.
 
 While it listens, type what the motor's display shows and press Enter, for example
-"app 87% 250W 25.9V". Notes are saved beside the frame they were typed against,
+"87% 250W 1200rpm". Notes are saved beside the frame they were typed against,
 which is how the inferred voltage and current scaling gets confirmed.
 
 Nothing is written to the motor beyond subscribing to its notifications.

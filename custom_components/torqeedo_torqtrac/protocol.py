@@ -99,6 +99,11 @@ class TorqtracData:
         return self.current_raw / 10
 
     @property
+    def battery_info_missing(self) -> bool:
+        # The official app takes this to mean that the battery was never set up.
+        return self.battery_percent is None
+
+    @property
     def motor_running(self) -> bool:
         # Either value can drop to 0 for a message while the motor turns.
         return self.motor_rpm > 0 or self.power_w >= RUNNING_MIN_WATTS

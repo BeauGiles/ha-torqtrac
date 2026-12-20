@@ -7,7 +7,7 @@
     python3 tools/capture.py --seconds 300 --out capture.jsonl
 
 Close the TorqTrac phone app first (the module accepts one connection).
-While it runs, change throttle / note what the phone app shows (battery %,
+While it runs, change throttle / note what the motor's own display shows (battery %,
 power W, speed, range) and write those readings down with the timestamps printed
 here; that is how voltage/current scaling and the unknown bytes get confirmed.
 """
