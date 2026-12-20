@@ -32,6 +32,7 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
 | Bluetooth connection | switch | turn off to free the motor for the phone app |
+| Record Bluetooth data | switch | see [Recording raw data](#recording-raw-data) |
 
 ## Requirements
 
@@ -62,6 +63,22 @@ directory and restart Home Assistant.
 With the motor powered on and in range, it should appear under
 **Settings > Devices & services** as a discovered device. Otherwise use
 **Add Integration > Torqeedo TorqTrac** and pick it from the list.
+
+## Recording raw data
+
+Turn on **Record Bluetooth data** to save everything the motor sends, including messages the
+integration rejects. It is off by default and stays on across restarts until you turn it off.
+
+- Recordings are kept in `config/torqeedo_torqtrac`, outside Home Assistant's history. They
+  are limited to 40 MB, which always keeps at least the latest 8 hours of connected time and
+  up to about 17. The oldest data goes first.
+- To get one, open the integration's page, then the menu beside the motor's entry, and choose
+  **Download diagnostics**. The file leaves out the motor's Bluetooth address.
+- Unpack it with `python3 tools/extract.py <download>.json`. The result has the same format
+  as `tools/probe.py`.
+- Note the time and what the motor's display shows while recording. Those notes are what
+  make the numbers useful.
+- Removing the integration deletes its recordings.
 
 ## Connection status
 

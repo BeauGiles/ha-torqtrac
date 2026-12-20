@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a Record Bluetooth data switch that saves everything the motor sends, up to a size limit.
+- Add a diagnostics download with connection details and the recording, and `tools/extract.py` to unpack it.
 - Add motor speed (rpm) and motor running. The rpm reading is inferred from a real capture and not yet confirmed.
 - Add an error sensor that shows the error as text.
 - Range and remaining runtime are unknown instead of 0 when the motor has no estimate.

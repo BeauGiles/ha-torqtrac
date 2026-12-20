@@ -1,8 +1,15 @@
 """Constants for Torqeedo TorqTrac."""
 
+from datetime import timedelta
+
 DOMAIN = "torqeedo_torqtrac"
 
 CONF_CONNECTION_ENABLED = "connection_enabled"
+CONF_RECORDING = "recording"
+
+# Two files of up to this size are kept, at about 2.3 MB an hour
+RECORDING_MAX_BYTES = 20_000_000
+RECORDING_FLUSH = timedelta(seconds=30)
 
 # Connection status sensor states
 STATUS_OFF = "off"
