@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import logging
 import time
 
@@ -35,6 +36,7 @@ from .protocol import (
     TorqtracData,
     parse_frame,
 )
+from .recorder import Recorder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +53,9 @@ class TorqtracDevice:
         self.connected = False
         self.enabled = True
         self.status = STATUS_CONNECTING
+        self.last_error: str | None = None
+        self.recorder = Recorder(hass, address)
+        self.recent: deque[dict[str, str]] = deque(maxlen=50)
         self.manufacturer: str | None = None
         self.model: str | None = None
         self._assembler = FrameAssembler()
@@ -113,6 +118,9 @@ class TorqtracDevice:
 
     @callback
     def _on_notification(self, char, payload: bytearray) -> None:
+        row = {"char": str(char.uuid), "hex": bytes(payload).hex()}
+        self.recent.append(row)
+        self.recorder.add("notify", **row)
         frame = self._assembler.feed(char.uuid, bytes(payload))
         if frame is None:
             return
@@ -148,6 +156,9 @@ class TorqtracDevice:
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("TorqTrac %s connection error: %s", self.address, err)
                 self.status = STATUS_FAILED
+                self.last_error = f"{type(err).__name__}: {err}".replace(
+                    self.address, "**REDACTED**"
+                )
                 delay = min(delay * 2, RECONNECT_MAX)
             finally:
                 self.connected = False
@@ -179,6 +190,7 @@ class TorqtracDevice:
             await client.start_notify(CHAR_DISPLAY_2, self._on_notification)
             self.connected = True
             self.status = STATUS_CONNECTED
+            self.recorder.add("event", event="connected")
             _LOGGER.debug("TorqTrac %s connected", self.address)
             self._notify()
             stop_wait = asyncio.create_task(self._stop.wait())
@@ -187,6 +199,7 @@ class TorqtracDevice:
             stop_wait.cancel()
             dc_wait.cancel()
         finally:
+            self.recorder.add("event", event="disconnected")
             await client.disconnect()
 
     async def _read_info(self, client: BleakClient) -> None:

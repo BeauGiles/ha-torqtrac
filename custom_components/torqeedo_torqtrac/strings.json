@@ -91,7 +91,8 @@
       "gps_searching": { "name": "GPS searching" }
     },
     "switch": {
-      "bluetooth_connection": { "name": "Bluetooth connection" }
+      "bluetooth_connection": { "name": "Bluetooth connection" },
+      "recording": { "name": "Record Bluetooth data" }
     }
   }
 }
