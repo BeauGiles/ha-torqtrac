@@ -12,6 +12,7 @@
     },
     "abort": {
       "no_devices_found": "No Torqeedo motors found nearby. Make sure the motor is powered on and within Bluetooth range.",
+      "listen_only": "Home Assistant can hear a Torqeedo motor, but only through a device that cannot connect to it, such as a Shelly. Put an ESPHome Bluetooth proxy or a Bluetooth adapter near the motor, then try again.",
       "already_configured": "Device is already configured",
       "already_in_progress": "Configuration is already in progress"
     }
@@ -25,14 +26,72 @@
       "speed": { "name": "GPS speed" },
       "range": { "name": "Range" },
       "range_time": { "name": "Remaining runtime" },
+      "motor_rpm": { "name": "Motor speed" },
       "error_code": { "name": "Error code" },
-      "raw_frame": { "name": "Raw frame" }
+      "error": {
+        "name": "Error",
+        "state": {
+          "none": "No error",
+          "code_2": "Motor overheated",
+          "code_3": "Motor tipped during operation",
+          "code_4": "Motor tipped during operation",
+          "code_5": "Motor or propeller blocked",
+          "code_6": "Low voltage",
+          "code_7": "Motor overcurrent",
+          "code_8": "Circuitry overheated",
+          "code_21": "Incorrect tiller or remote throttle calibration",
+          "code_22": "Magnetic sensor error",
+          "code_23": "Throttle out of alignment",
+          "code_30": "Motor communication error",
+          "code_32": "Tiller or remote throttle communication error",
+          "code_33": "General communication error",
+          "code_41": "Incorrect charging voltage",
+          "code_42": "Incorrect charging voltage",
+          "code_43": "Battery empty",
+          "code_45": "Battery overcurrent",
+          "code_46": "Temperature error",
+          "code_48": "Charging temperature error",
+          "code_70": "Battery charging error",
+          "code_71": "Battery temperature error",
+          "code_72": "Battery circuitry overheated",
+          "code_73": "Battery overcurrent",
+          "code_74": "Charging error",
+          "code_75": "Pyro-fuse blown",
+          "code_76": "Low voltage",
+          "code_77": "Voltage too high during charging",
+          "code_78": "Battery over-charged",
+          "code_79": "Electronic battery malfunction",
+          "code_80": "Deep discharge",
+          "code_81": "Water sensor deployed",
+          "code_82": "Battery charge imbalance",
+          "code_83": "Software version error",
+          "code_84": "Battery enumeration error",
+          "code_85": "Battery cell imbalance",
+          "other": "Unlisted error, see the error code"
+        }
+      },
+      "raw_frame": { "name": "Raw frame" },
+      "connection_status": {
+        "name": "Connection status",
+        "state": {
+          "off": "Turned off",
+          "connecting": "Connecting",
+          "connected": "Connected",
+          "failed": "Connection failed, retrying",
+          "listen_only": "Heard, but no adapter in range can connect",
+          "not_found": "Not found"
+        }
+      }
     },
     "binary_sensor": {
       "charging": { "name": "Charging" },
+      "motor_running": { "name": "Motor running" },
       "problem": { "name": "Fault" },
       "setup_mode": { "name": "Setup mode" },
       "gps_searching": { "name": "GPS searching" }
+    },
+    "switch": {
+      "bluetooth_connection": { "name": "Bluetooth connection" }
     }
   }
 }

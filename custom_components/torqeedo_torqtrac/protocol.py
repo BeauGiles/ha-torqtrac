@@ -81,6 +81,7 @@ class TorqtracData:
     battery_percent: int | None
     voltage_raw: int  # INFERRED: units of 0.01 V
     current_raw: int  # INFERRED: signed, units of 0.1 A
+    motor_rpm: int  # INFERRED: follows the throttle, but the official apps never read it
     speed_knots: float | None
     range_nm: float | None
     range_minutes: int | None
@@ -94,6 +95,11 @@ class TorqtracData:
         return self.current_raw / 10
 
     @property
+    def motor_running(self) -> bool:
+        # Either value can drop to 0 for a message while the motor turns.
+        return self.motor_rpm > 0 or self.current_raw > 0
+
+    @property
     def power_w(self) -> int:
         # Same formula as the app: (raw_v * raw_a + 500) / 1000. It yields watts only
         # if voltage is 0.01 V and current is 0.1 A, which is what supports the
@@ -104,6 +110,13 @@ class TorqtracData:
 def _error_code(byte: int) -> int:
     text = f"{byte:x}"
     return int(text) if text.isdigit() else byte
+
+
+def _estimate(data: bytes, i: int, battery_percent: int | None) -> int | None:
+    """Read a range estimate. The motor flags 0 as valid when it has no estimate."""
+    if battery_percent is None:
+        return None
+    return _u16(data, i) or (0 if battery_percent == 0 else None)
 
 
 def parse_frame(frame: bytes) -> TorqtracData | None:
@@ -120,7 +133,9 @@ def parse_frame(frame: bytes) -> TorqtracData | None:
         return None
 
     # Like the app, only trust the range estimates while the battery level is valid.
-    battery_valid = _bit(frame, 4, 1)
+    battery = frame[17] if _bit(frame, 4, 1) else None
+    range_raw = _estimate(frame, 24, battery) if _bit(frame, 4, 6) else None
+    minutes = _estimate(frame, 26, battery) if _bit(frame, 4, 7) else None
 
     return TorqtracData(
         raw=raw,
@@ -128,12 +143,13 @@ def parse_frame(frame: bytes) -> TorqtracData | None:
         charging=_bit(frame, 3, 2),
         setup_mode=_bit(frame, 3, 3),
         gps_searching=_bit(frame, 4, 4),
-        battery_percent=frame[17] if battery_valid else None,
+        battery_percent=battery,
         voltage_raw=_u16(frame, 18),
         current_raw=_s16(frame, 20),
+        motor_rpm=_u16(frame, 11),
         speed_knots=_u16(frame, 22) / 100 if _bit(frame, 4, 5) else None,
-        range_nm=_u16(frame, 24) / 10 if battery_valid and _bit(frame, 4, 6) else None,
-        range_minutes=_u16(frame, 26) if battery_valid and _bit(frame, 4, 7) else None,
+        range_nm=None if range_raw is None else range_raw / 10,
+        range_minutes=minutes,
     )
 
 

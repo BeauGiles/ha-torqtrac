@@ -21,6 +21,7 @@ def build_frame(**kw) -> bytes:
     f[3] = kw.get("b3", 0)
     f[4] = kw.get("b4", 0)
     f[6] = kw.get("err", 0)
+    f[11:13] = kw.get("rpm", 0).to_bytes(2, "big")
     f[17] = kw.get("pct", 0)
     f[18:20] = kw.get("v", 0).to_bytes(2, "big")
     f[20:22] = (kw.get("a", 0) & 0xFFFF).to_bytes(2, "big")
@@ -65,6 +66,23 @@ class ProtocolTests(unittest.TestCase):
         d = protocol.parse_frame(build_frame(b4=(1 << 6) | (1 << 7), rng=5, mins=5))
         self.assertIsNone(d.range_nm)
         self.assertIsNone(d.range_minutes)
+
+    def test_zero_range_is_unknown_until_battery_is_empty(self):
+        flags = (1 << 1) | (1 << 6) | (1 << 7)
+        d = protocol.parse_frame(build_frame(b4=flags, pct=58))
+        self.assertIsNone(d.range_nm)
+        self.assertIsNone(d.range_minutes)
+        d = protocol.parse_frame(build_frame(b4=flags, pct=0))
+        self.assertEqual(d.range_nm, 0)
+        self.assertEqual(d.range_minutes, 0)
+
+    def test_motor_rpm_and_running(self):
+        d = protocol.parse_frame(build_frame(rpm=1837))
+        self.assertEqual(d.motor_rpm, 1837)
+        self.assertTrue(d.motor_running)
+        self.assertTrue(protocol.parse_frame(build_frame(a=15)).motor_running)
+        self.assertFalse(protocol.parse_frame(build_frame()).motor_running)
+        self.assertFalse(protocol.parse_frame(build_frame(a=-15)).motor_running)
 
     def test_flags(self):
         d = protocol.parse_frame(build_frame(b3=(1 << 2) | (1 << 3), b4=1 << 4))

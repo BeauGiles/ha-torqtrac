@@ -15,6 +15,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     PERCENTAGE,
+    REVOLUTIONS_PER_MINUTE,
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
@@ -26,7 +27,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, STATUSES
 from .device import TorqtracDevice
 from .entity import TorqtracEntity
 from .protocol import TorqtracData
@@ -35,6 +36,20 @@ from .protocol import TorqtracData
 @dataclass(frozen=True, kw_only=True)
 class TorqtracSensorDescription(SensorEntityDescription):
     value_fn: Callable[[TorqtracData], Any]
+
+
+# Codes the official app has a message for. The texts are in strings.json.
+ERROR_CODES = (
+    2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 30, 32,
+    33, 41, 42, 43, 45, 46, 48, 70, 71, 72, 73, 74,
+    75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+)
+
+
+def _error_key(code: int) -> str:
+    if code == 0:
+        return "none"
+    return f"code_{code}" if code in ERROR_CODES else "other"
 
 
 SENSORS: tuple[TorqtracSensorDescription, ...] = (
@@ -69,6 +84,13 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.power_w,
     ),
+    # INFERRED from a capture - compare with the motor's display
+    TorqtracSensorDescription(
+        key="motor_rpm",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.motor_rpm,
+    ),
     TorqtracSensorDescription(
         key="speed",
         device_class=SensorDeviceClass.SPEED,
@@ -98,6 +120,13 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
         value_fn=lambda d: d.error_code,
     ),
     TorqtracSensorDescription(
+        key="error",
+        device_class=SensorDeviceClass.ENUM,
+        options=["none", *(f"code_{c}" for c in ERROR_CODES), "other"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: _error_key(d.error_code),
+    ),
+    TorqtracSensorDescription(
         key="raw_frame",
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
@@ -110,7 +139,29 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     device: TorqtracDevice = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(TorqtracSensor(device, desc) for desc in SENSORS)
+    async_add_entities(
+        [TorqtracStatusSensor(device), *(TorqtracSensor(device, d) for d in SENSORS)]
+    )
+
+
+class TorqtracStatusSensor(TorqtracEntity, SensorEntity):
+    """Says why there is no data, so it stays available without a connection."""
+
+    _attr_translation_key = "connection_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = STATUSES
+
+    def __init__(self, device: TorqtracDevice) -> None:
+        super().__init__(device, "connection_status")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return self._device.status
 
 
 class TorqtracSensor(TorqtracEntity, SensorEntity):

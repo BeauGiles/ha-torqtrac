@@ -2,6 +2,24 @@
 
 DOMAIN = "torqeedo_torqtrac"
 
+CONF_CONNECTION_ENABLED = "connection_enabled"
+
+# Connection status sensor states
+STATUS_OFF = "off"
+STATUS_CONNECTING = "connecting"
+STATUS_CONNECTED = "connected"
+STATUS_FAILED = "failed"
+STATUS_LISTEN_ONLY = "listen_only"  # heard, but only by scanners that cannot connect
+STATUS_NOT_FOUND = "not_found"
+STATUSES = [
+    STATUS_OFF,
+    STATUS_CONNECTING,
+    STATUS_CONNECTED,
+    STATUS_FAILED,
+    STATUS_LISTEN_ONLY,
+    STATUS_NOT_FOUND,
+]
+
 SIGNAL_UPDATE = f"{DOMAIN}_update_{{address}}"
 
 # Seconds without a valid frame before entities go unavailable (link still up)
