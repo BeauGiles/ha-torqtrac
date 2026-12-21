@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Document that charging power is not in the motor's Bluetooth data and that the Charging sensor may stay off, and stop the 80% example automation relying on it.
 - Add short advice for each error, in the error sensor's `what_to_do` attribute.
 - Add two reference documents: the [error codes](docs/error-codes.md) and the [Bluetooth protocol](docs/protocol.md).
 - Fix some unlisted error values showing the name of a different error. They now show as an unlisted error, with the raw value in an attribute.
