@@ -47,6 +47,9 @@ Each part is marked with how sure we are:
   including the phone app. This was confirmed on a real motor.
 - **A listen-only receiver is not enough.** The data is sent only over a connection, not in
   the motor's broadcasts.
+- **You have to subscribe.** Both characteristics can be read, but on a real motor every plain
+  read returned zeros, both before subscribing and after unsubscribing. Valid messages arrived
+  while subscribed. A Bluetooth client that can only read and write will not get any data.
 - **It is one way.** The apps subscribe and listen. They never send the motor commands, and
   neither characteristic can be written to.
 
