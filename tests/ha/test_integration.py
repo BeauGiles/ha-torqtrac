@@ -15,6 +15,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.icon import async_get_icons
 from homeassistant.helpers.translation import async_get_translations
+from homeassistant.util import dt as dt_util
 
 from .conftest import ADDRESS, CHAR, DOMAIN, PACKAGE, ROOT, settle
 
@@ -25,6 +26,7 @@ RANGE = "ac000000e20000000000000000000000003a12c000000000012c056d0000a2ad"
 ESCAPED = "ac000000820000000000000000000000003a12c000000000000000000000ae2c"
 
 STATUS = "sensor.torq1_connection_status"
+LAST_DATA = "sensor.torq1_last_data_received"
 BATTERY = "sensor.torq1_battery"
 
 
@@ -179,6 +181,27 @@ async def test_connection_status(hass, motor):
         motor.error = None
         await asyncio.sleep(1)
         assert motor.state(STATUS) == "connected"
+
+
+async def test_last_data(hass, motor, freezer):
+    await motor.setup()
+    assert motor.state(LAST_DATA) == "unknown"
+
+    await motor.send(frame())
+    first = motor.state(LAST_DATA)
+    assert first == dt_util.utcnow().replace(microsecond=0).isoformat()
+
+    # Within a minute the shown time does not move
+    freezer.tick(20)
+    await motor.send(frame())
+    assert motor.state(LAST_DATA) == first
+
+    # Losing the link shows the exact time of the last reading, and keeps it
+    latest = dt_util.utcnow().replace(microsecond=0).isoformat()
+    freezer.tick(5)
+    await motor.switch("bluetooth_connection", "turn_off")
+    assert motor.state(BATTERY) == "unavailable"
+    assert motor.state(LAST_DATA) == latest
 
 
 async def test_quiet_motor(hass, motor):

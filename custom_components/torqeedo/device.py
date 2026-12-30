@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from datetime import datetime
 import logging
 import time
 
@@ -16,6 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
@@ -75,6 +77,7 @@ class TorqtracDevice:
         self.name = name
         self.data: TorqtracData | None = None
         self.last_update: float = 0.0
+        self.last_data: datetime | None = None  # last_update as a date, for showing
         self.connected = False
         self.enabled = True
         self.status = STATUS_CONNECTING
@@ -175,6 +178,7 @@ class TorqtracDevice:
             self._logged_lost = False
             _LOGGER.info("%s is available again", self.name)
         now = self.last_update = time.monotonic()
+        self.last_data = dt_util.utcnow()
         key = _state_key(parsed)
         changed = key != self._last_key
         if changed:

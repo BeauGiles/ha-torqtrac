@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
@@ -34,6 +36,9 @@ from .protocol import TorqtracData
 
 # The motor pushes its data and the switches have their own lock
 PARALLEL_UPDATES = 0
+
+# Data arrives many times a minute. Recording each time would fill the database.
+LAST_DATA_STEP = timedelta(seconds=60)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,7 +153,11 @@ async def async_setup_entry(
 ) -> None:
     device = entry.runtime_data
     async_add_entities(
-        [TorqtracStatusSensor(device), *(TorqtracSensor(device, d) for d in SENSORS)]
+        [
+            TorqtracStatusSensor(device),
+            TorqtracLastDataSensor(device),
+            *(TorqtracSensor(device, d) for d in SENSORS),
+        ]
     )
 
 
@@ -170,6 +179,40 @@ class TorqtracStatusSensor(TorqtracEntity, SensorEntity):
     @property
     def native_value(self) -> str:
         return self._device.status
+
+
+class TorqtracLastDataSensor(TorqtracEntity, RestoreSensor):
+    """When the motor last sent a reading. Stays available, and survives a restart."""
+
+    _attr_translation_key = "last_data"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, device: TorqtracDevice) -> None:
+        super().__init__(device, "last_data")
+        self._shown: datetime | None = None
+
+    async def async_added_to_hass(self) -> None:
+        last = await self.async_get_last_sensor_data()
+        if last and isinstance(last.native_value, datetime):
+            self._shown = last.native_value
+        await super().async_added_to_hass()
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        latest = self._device.last_data
+        # Once the link is gone, show exactly when the last reading came.
+        if latest and (
+            self._shown is None
+            or not self._device.connected
+            or latest - self._shown >= LAST_DATA_STEP
+        ):
+            self._shown = latest
+        return self._shown
 
 
 class TorqtracSensor(TorqtracEntity, SensorEntity):

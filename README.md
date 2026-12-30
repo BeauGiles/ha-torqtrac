@@ -1,4 +1,4 @@
-# Torqeedo TorqTrac for Home Assistant
+# Torqeedo for Home Assistant
 
 [![Tests](https://github.com/BeauGiles/ha-torqtrac/actions/workflows/tests.yml/badge.svg)](https://github.com/BeauGiles/ha-torqtrac/actions/workflows/tests.yml)
 [![hacs](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
@@ -30,6 +30,7 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Error code | diagnostic sensor | the number, or unknown if the motor sends something that is not a code, see [Error codes](docs/error-codes.md) |
 | Battery details missing | diagnostic binary sensor | on when the motor has no valid battery level, see [Range and runtime](#range-and-runtime) |
 | Setup mode, GPS searching | diagnostic binary sensors | |
+| Last data received | diagnostic sensor | when the motor last sent a reading, kept while it is away; moves at most once a minute |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
 | Bluetooth connection | switch | turn off to free the motor for the phone app |
@@ -85,7 +86,7 @@ a connected GitHub account.
 1. Open **Settings > Marketplace**, or **HACS** on older versions.
 2. Add `https://github.com/BeauGiles/ha-torqtrac` as a custom repository, category
    **Integration**.
-3. Install **Torqeedo TorqTrac**, then restart Home Assistant.
+3. Install **Torqeedo**, then restart Home Assistant.
 
 ### Manual
 Copy `custom_components/torqeedo` into your `config/custom_components/`
@@ -95,7 +96,7 @@ directory and restart Home Assistant.
 
 Close the phone app. With the motor powered on and in range, it should appear under
 **Settings > Devices & services** as a discovered device. Otherwise use
-**Add Integration > Torqeedo TorqTrac** and pick it from the list. If only a listen-only
+**Add Integration > Torqeedo** and pick it from the list. If only a listen-only
 device such as a Shelly can hear the motor, setup says so.
 
 Home Assistant then connects by itself and stays connected while the motor is in range.
@@ -174,10 +175,10 @@ free. To see these lines, set the `custom_components.torqeedo` log level to `inf
 
 ## Removing the integration
 
-1. Open **Settings > Devices & services > Torqeedo TorqTrac**.
+1. Open **Settings > Devices & services > Torqeedo**.
 2. Open the menu beside the motor's entry and choose **Delete**. This also deletes its
    recordings. The motor may then show up again as discovered, which you can ignore.
-3. Remove **Torqeedo TorqTrac** in the Marketplace or HACS, or delete
+3. Remove **Torqeedo** in the Marketplace or HACS, or delete
    `config/custom_components/torqeedo` if you installed it manually.
 4. Restart Home Assistant.
 

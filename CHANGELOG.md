@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.3
+
+- Rename the integration from Torqeedo TorqTrac to Torqeedo.
+- Add a Last data received sensor, which shows when the motor last sent a reading. It stays readable while the motor is away, survives a restart and moves at most once a minute.
+
 ## 0.0.2
 
 - **Breaking:** the integration's domain is now `torqeedo` instead of `torqeedo_torqtrac`. Delete the motor's entry before updating, which also deletes its recordings, then update, restart and add the motor again. Any `custom_components.torqeedo_torqtrac` log setting needs the new name.

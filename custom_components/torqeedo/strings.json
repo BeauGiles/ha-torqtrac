@@ -3,7 +3,7 @@
     "flow_title": "{name}",
     "step": {
       "user": {
-        "description": "Choose a Torqeedo TorqTrac motor to set up.",
+        "description": "Choose a Torqeedo motor to set up.",
         "data": { "address": "Device" }
       },
       "bluetooth_confirm": {
@@ -71,6 +71,7 @@
         }
       },
       "raw_frame": { "name": "Raw frame" },
+      "last_data": { "name": "Last data received" },
       "connection_status": {
         "name": "Connection status",
         "state": {
