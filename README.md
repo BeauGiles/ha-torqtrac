@@ -88,7 +88,7 @@ a connected GitHub account.
 3. Install **Torqeedo TorqTrac**, then restart Home Assistant.
 
 ### Manual
-Copy `custom_components/torqeedo_torqtrac` into your `config/custom_components/`
+Copy `custom_components/torqeedo` into your `config/custom_components/`
 directory and restart Home Assistant.
 
 ## Setup
@@ -142,7 +142,7 @@ actions:
 Turn on **Record Bluetooth data** to save everything the motor sends, including messages the
 integration rejects. It is off by default and stays on across restarts until you turn it off.
 
-- Recordings are kept in `config/torqeedo_torqtrac`, outside Home Assistant's history. They
+- Recordings are kept in `config/torqeedo`, outside Home Assistant's history. They
   are limited to 40 MB, which always keeps at least the latest 8 hours of connected time and
   up to about 17. The oldest data goes first.
 - To get one, open the integration's page, then the menu beside the motor's entry, and choose
@@ -170,7 +170,7 @@ at least every 2 minutes, so the status can lag by about that long.
 
 The log has one line when the motor is lost and one when it returns. On Home Assistant 2026.6
 or newer the first also names your adapters and proxies, with the connection slots each has
-free. To see these lines, set the `custom_components.torqeedo_torqtrac` log level to `info`.
+free. To see these lines, set the `custom_components.torqeedo` log level to `info`.
 
 ## Removing the integration
 
@@ -178,7 +178,7 @@ free. To see these lines, set the `custom_components.torqeedo_torqtrac` log leve
 2. Open the menu beside the motor's entry and choose **Delete**. This also deletes its
    recordings. The motor may then show up again as discovered, which you can ignore.
 3. Remove **Torqeedo TorqTrac** in the Marketplace or HACS, or delete
-   `config/custom_components/torqeedo_torqtrac` if you installed it manually.
+   `config/custom_components/torqeedo` if you installed it manually.
 4. Restart Home Assistant.
 
 ## Tested motors
@@ -234,7 +234,7 @@ python3 tools/capture.py --seconds 300
 It prints the GATT table, decoded frames, and appends raw notifications to
 `capture.jsonl`. Then open an issue with the capture, your notes, and your motor and module
 model. If the integration will not connect, the diagnostics download and debug logging
-(`logger: logs: custom_components.torqeedo_torqtrac: debug`) help too.
+(`logger: logs: custom_components.torqeedo: debug`) help too.
 
 ## Reference documents
 

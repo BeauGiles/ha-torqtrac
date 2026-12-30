@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unpack the recording from a Home Assistant diagnostics download.
 
-    python3 tools/extract.py ~/Downloads/config_entry-torqeedo_torqtrac-....json
+    python3 tools/extract.py ~/Downloads/config_entry-torqeedo-....json
 
 Writes a .jsonl file beside it, in the same format as tools/probe.py.
 """

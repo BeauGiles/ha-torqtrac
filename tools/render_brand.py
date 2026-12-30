@@ -10,7 +10,7 @@ import pymupdf
 
 root = pathlib.Path(__file__).resolve().parent.parent
 src = root / "brand-src"
-out = root / "custom_components" / "torqeedo_torqtrac" / "brand"
+out = root / "custom_components" / "torqeedo" / "brand"
 out.mkdir(parents=True, exist_ok=True)
 
 # name -> (svg, target height in px)  [logos keep aspect ratio]

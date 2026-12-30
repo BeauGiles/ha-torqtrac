@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** the integration's domain is now `torqeedo` instead of `torqeedo_torqtrac`. Delete the motor's entry before updating, which also deletes its recordings, then update, restart and add the motor again. Any `custom_components.torqeedo_torqtrac` log setting needs the new name.
 - Document that charging power is not in the motor's Bluetooth data and that the Charging sensor may stay off, and stop the 80% example automation relying on it.
 - Add short advice for each error, in the error sensor's `what_to_do` attribute.
 - Add two reference documents: the [error codes](docs/error-codes.md) and the [Bluetooth protocol](docs/protocol.md).
