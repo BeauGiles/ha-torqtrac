@@ -30,6 +30,7 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Error code | diagnostic sensor | the number, or unknown if the motor sends something that is not a code, see [Error codes](docs/error-codes.md) |
 | Battery details missing | diagnostic binary sensor | on when the motor has no valid battery level, see [Range and runtime](#range-and-runtime) |
 | Setup mode, GPS searching | diagnostic binary sensors | |
+| Last data received | diagnostic sensor | when the motor last sent a reading, kept while it is away; moves at most once a minute |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
 | Bluetooth connection | switch | turn off to free the motor for the phone app |
