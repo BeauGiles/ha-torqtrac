@@ -8,7 +8,7 @@ import unittest
 _path = (
     pathlib.Path(__file__).parent.parent
     / "custom_components"
-    / "torqeedo_torqtrac"
+    / "torqeedo"
     / "protocol.py"
 )
 _docs = pathlib.Path(__file__).parent.parent / "docs"

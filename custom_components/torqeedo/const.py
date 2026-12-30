@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-DOMAIN = "torqeedo_torqtrac"
+DOMAIN = "torqeedo"
 
 CONF_CONNECTION_ENABLED = "connection_enabled"
 CONF_RECORDING = "recording"

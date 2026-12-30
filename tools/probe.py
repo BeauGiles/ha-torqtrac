@@ -37,7 +37,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location(
-    "torqtrac_protocol", ROOT / "custom_components/torqeedo_torqtrac/protocol.py"
+    "torqtrac_protocol", ROOT / "custom_components/torqeedo/protocol.py"
 )
 proto = importlib.util.module_from_spec(_spec)
 sys.modules["torqtrac_protocol"] = proto

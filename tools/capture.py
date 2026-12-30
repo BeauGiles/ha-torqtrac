@@ -27,7 +27,7 @@ from bleak import BleakClient, BleakScanner
 _proto_path = (
     pathlib.Path(__file__).resolve().parent.parent
     / "custom_components"
-    / "torqeedo_torqtrac"
+    / "torqeedo"
     / "protocol.py"
 )
 _spec = importlib.util.spec_from_file_location("torqtrac_protocol", _proto_path)

@@ -13,7 +13,7 @@ ROOT = Path(__file__).parents[2]
 # The test package brings its own custom_components, so add this repository's
 custom_components.__path__.append(str(ROOT / "custom_components"))
 
-DOMAIN = "torqeedo_torqtrac"
+DOMAIN = "torqeedo"
 PACKAGE = f"custom_components.{DOMAIN}"
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 CHAR = "746f7271-7472-6163-5f64-6973706c5f3"

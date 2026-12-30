@@ -29,7 +29,7 @@ BATTERY = "sensor.torq1_battery"
 
 
 def frame(error: int = 0, flags: int = 0x82) -> bytes:
-    from custom_components.torqeedo_torqtrac.protocol import crc8_maxim
+    from custom_components.torqeedo.protocol import crc8_maxim
 
     data = bytearray.fromhex(IDLE)
     data[4], data[6] = flags, error
@@ -97,7 +97,7 @@ async def test_updates_are_averaged(hass, motor):
     ],
 )
 async def test_errors(hass, motor, raw, state, code):
-    from custom_components.torqeedo_torqtrac.advice import ERROR_ADVICE
+    from custom_components.torqeedo.advice import ERROR_ADVICE
 
     await motor.setup()
     await motor.send(frame(error=raw))
@@ -247,7 +247,7 @@ async def test_removal(hass, motor):
 
 
 async def test_recording_and_diagnostics(hass, motor, tmp_path):
-    from custom_components.torqeedo_torqtrac.diagnostics import (
+    from custom_components.torqeedo.diagnostics import (
         async_get_config_entry_diagnostics,
     )
 
