@@ -2,6 +2,7 @@
 
 ## 0.0.3
 
+- Rename the integration from Torqeedo TorqTrac to Torqeedo.
 - Add a Last data received sensor, which shows when the motor last sent a reading. It stays readable while the motor is away, survives a restart and moves at most once a minute.
 
 ## 0.0.2

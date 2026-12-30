@@ -1,6 +1,6 @@
 {
   "domain": "torqeedo",
-  "name": "Torqeedo TorqTrac",
+  "name": "Torqeedo",
   "bluetooth": [
     { "service_uuid": "746f7271-7472-6163-5f64-6973706c6179", "connectable": true },
     { "local_name": "Torq*", "connectable": true }
