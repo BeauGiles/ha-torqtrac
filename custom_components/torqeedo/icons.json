@@ -18,6 +18,12 @@
       },
       "connection_status": {
         "default": "mdi:bluetooth-settings"
+      },
+      "last_outing_energy_per_distance": {
+        "default": "mdi:leaf"
+      },
+      "battery_change": {
+        "default": "mdi:battery-sync"
       }
     },
     "binary_sensor": {
@@ -37,6 +43,11 @@
       },
       "recording": {
         "default": "mdi:record-circle-outline"
+      }
+    },
+    "event": {
+      "outing": {
+        "default": "mdi:sail-boat"
       }
     }
   }

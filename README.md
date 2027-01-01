@@ -31,6 +31,10 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Battery details missing | diagnostic binary sensor | on when the motor has no valid battery level, see [Range and runtime](#range-and-runtime) |
 | Setup mode, GPS searching | diagnostic binary sensors | |
 | Last outing start, end, battery used, top speed, peak power, energy, distance, running time | sensors | see [Outings](#outings) |
+| Last outing average speed, average power, energy per nautical mile | sensors | see [Outings](#outings) |
+| Outing | event | fired when an outing ends |
+| Estimated range, battery change since last outing, usable battery energy | sensors | see [What is worked out for you](#what-is-worked-out-for-you) |
+| Not heard lately, battery storage warning | binary sensors | see [Warnings](#warnings) |
 | Total energy, distance and running time | sensors | counted during outings |
 | Last data received | diagnostic sensor | when the motor last sent a reading, kept while it is away; moves at most once a minute |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
@@ -55,16 +59,59 @@ become unavailable, turn off **Keep last reading** in the motor's options.
 
 ### Outings
 
-An outing starts when the motor runs and ends once it has not run for 15 minutes, which you
+An outing starts when the motor runs and ends once it has not run for 90 minutes, which you
 can change in the motor's options. The **Last outing** sensors are filled in when it ends.
 
-- Energy and distance are worked out from the messages that arrived. If there was a gap of
-  more than 10 seconds, the `incomplete` attribute is on and they will read low.
+- Energy and distance are worked out from the messages that arrived. If the motor was running
+  when a gap of more than 10 seconds began, the `incomplete` attribute is on and they will read
+  low. Switching off while stopped does not count.
+- Average speed, average power and energy per nautical mile only count time and distance with
+  the motor running.
 - Distance comes from GPS speed, ignoring anything under 0.5 knots. It is only counted during
   an outing, so it includes drifting or sailing between runs but not before the first one.
 - An outing with less than 30 seconds of running does not replace the last one. It still
   counts towards the totals.
 - Energy comes from voltage and current, whose units are [not confirmed](#unverified).
+
+The **Outing** event carries the whole summary, for a trip log or a notification:
+
+```yaml
+automation:
+  - alias: Outing summary
+    triggers:
+      - trigger: state
+        entity_id: event.torqeedo_outing
+        not_from: unavailable
+    actions:
+      - action: notify.notify
+        data:
+          message: >-
+            {{ trigger.to_state.attributes.distance_nm }} nm,
+            {{ trigger.to_state.attributes.battery_used }}% used
+```
+
+### What is worked out for you
+
+These are estimates from your own outings, and are unknown until there is enough to go on.
+
+- **Estimated range** is the current battery level times the distance under motor per percent,
+  over the last 20 outings that used at least 5%. It runs to an empty battery, so keep a
+  reserve. Wind, tide and load change it.
+- **Battery change since last outing** is positive after charging and negative after a drain.
+- **Usable battery energy** is the energy counted per percent used, as a full battery, taken
+  from the last 5 outings that used at least 10%. Watch it over seasons rather than trusting
+  one figure. It relies on the voltage and current units being right.
+
+Incomplete outings are left out of range and usable energy.
+
+### Warnings
+
+- **Battery storage warning** is on below 20% or 43 V, and above 40% once the motor has not run
+  for 4 weeks. These levels are from the manual for Torqeedo's Power 48-5000 battery. Other
+  batteries differ, so check yours and change them in the motor's options. It works from the
+  last reading, which may be old.
+- **Not heard lately** is on when nothing has arrived for 14 days. The motor may just have been
+  off, or the adapter or proxy near it may have stopped.
 
 ### Charging
 

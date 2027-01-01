@@ -415,9 +415,8 @@ async def test_keep_last_reading_can_be_turned_off(hass, motor):
     await settle()
     assert motor.state(BATTERY) == "unavailable"
     # The switch's choice is not lost
-    assert motor.entry.options == {
-        "connection_enabled": False, "keep_last_reading": False, "outing_end_minutes": 5,
-    }
+    assert motor.entry.options["connection_enabled"] is False
+    assert motor.entry.options["outing_end_minutes"] == 5
 
 
 async def run(motor, freezer, seconds: int, data: str = RUNNING) -> None:
@@ -439,9 +438,9 @@ async def test_outing(hass, motor, freezer, hass_storage):
     assert motor.device.outings.current is None
     await run(motor, freezer, 61)
     await run(motor, freezer, 20, IDLE)
-    await wait(hass, freezer, 10)
+    await wait(hass, freezer, 45)  # a lunch stop does not end it
     assert motor.state("sensor.torq1_last_outing_end") == "unknown"
-    await wait(hass, freezer, 6)
+    await wait(hass, freezer, 50)
 
     def number(name):
         return float(motor.state(f"sensor.torq1_{name}"))
@@ -456,7 +455,7 @@ async def test_outing(hass, motor, freezer, hass_storage):
 
     # A quick blip counts towards the totals but does not replace the last outing
     await run(motor, freezer, 5)
-    await wait(hass, freezer, 16)
+    await wait(hass, freezer, 91)
     assert motor.state("sensor.torq1_last_outing_end") == ended
     assert number("total_running_time") == pytest.approx(64 / 3600, abs=0.001)
 
@@ -478,7 +477,7 @@ async def test_outing_with_gaps(hass, motor, freezer):
     assert motor.device.outings.current.running == pytest.approx(58)
     first = motor.device.outings.current.start
     # Back long after: a new outing, even if the timer has not run
-    freezer.tick(3600)
+    freezer.tick(6000)
     await run(motor, freezer, 2)
     assert motor.device.outings.last.start == first
     assert motor.device.outings.current.start != first
@@ -488,14 +487,128 @@ def test_outing_distance():
     from custom_components.torqeedo.outing import OutingLog
 
     log = OutingLog.__new__(OutingLog)
-    log.current = log.last = log._previous = None
-    log.energy = log.distance = log.running = 0.0
+    log._reset()
     start = dt_util.utcnow()
     for second, knots in enumerate((5.0, 5.0, 0.2, None)):
         data = SimpleNamespace(
-            motor_running=True, battery_percent=50 - second, speed_knots=knots, power_w=-1
+            motor_running=True, battery_percent=50 - second, speed_knots=knots,
+            power_w=-1, voltage=48.0,
         )
         log.add(data, start + timedelta(seconds=second))
     assert log.distance == pytest.approx(5 / 3600)  # noise and the first message add nothing
     assert log.energy == 0
     assert log.current.top_speed == 5 and log.current.battery_used == 3
+
+
+def moving(battery: int, knots: float | None, amps: float = 20.0, volts: float = 48.0):
+    """One message, with only what the outing log reads."""
+    return SimpleNamespace(
+        motor_running=amps > 0, battery_percent=battery, speed_knots=knots,
+        power_w=int(volts * amps), voltage=volts,
+    )
+
+
+def new_log():
+    from custom_components.torqeedo.outing import OutingLog
+
+    log = OutingLog.__new__(OutingLog)
+    log._reset()
+    return log
+
+
+def trip(log, start, minutes: int, from_battery: int, used: int, knots: float = 4.0):
+    """A run of so many minutes at one message every 5 seconds."""
+    steps = minutes * 12
+    for step in range(steps + 1):
+        battery = from_battery - round(used * step / steps)
+        log.add(moving(battery, knots), start + timedelta(seconds=5 * step))
+    return start + timedelta(minutes=minutes)
+
+
+def test_what_outings_teach():
+    log = new_log()
+    end = trip(log, dt_util.utcnow(), 30, 80, 20)
+    # Sailing with the motor stopped adds distance, but says nothing about the motor
+    for second in range(5, 605, 5):
+        log.add(moving(60, 6.0, amps=0), end + timedelta(seconds=second))
+    outing = log.check(end + timedelta(hours=3), 90)
+    assert outing.distance == pytest.approx(3.0, abs=0.02)
+    assert outing.motor_distance == pytest.approx(2.0, abs=0.01)
+    assert outing.average_speed == pytest.approx(4.0, abs=0.02)
+    assert outing.average_power == pytest.approx(960, abs=2)
+    assert outing.energy_per_distance == pytest.approx(240, abs=2)
+    assert not outing.incomplete
+    assert log.estimated_range == pytest.approx(6.0, abs=0.05)  # 60 % left, 10 % a mile
+    assert log.usable_energy == pytest.approx(2400, abs=10)
+    assert log.battery_change == 0
+    log.add(moving(95, None, amps=0), end + timedelta(days=1))
+    assert log.battery_change == 35  # charged
+    log.add(moving(91, None, amps=0), end + timedelta(days=9))
+    assert log.battery_change == 31
+
+
+def test_incomplete_outing_teaches_nothing():
+    log = new_log()
+    start = dt_util.utcnow()
+    log.add(moving(80, 4.0), start)
+    log.add(moving(60, 4.0), start + timedelta(minutes=10))  # lost while running
+    log.current.running = 600
+    assert log.check(start + timedelta(hours=3), 90).incomplete
+    assert log.estimated_range is None and log.usable_energy is None
+
+
+def test_switching_off_for_lunch_is_not_a_gap():
+    log = new_log()
+    end = trip(log, dt_util.utcnow(), 5, 80, 2)
+    log.add(moving(78, 0.0, amps=0), end + timedelta(seconds=5))
+    trip(log, end + timedelta(minutes=40), 5, 78, 2)
+    assert not log.current.incomplete
+    assert log.current.running == pytest.approx(600, abs=15)
+
+
+def test_storage_and_quiet_warnings():
+    log = new_log()
+    now = dt_util.utcnow()
+    assert log.storage_problem(now, 20, 40, 4) is None  # nothing read yet
+    log.add(moving(90, None, amps=0), now)
+    log.since = now.isoformat()
+    assert log.storage_problem(now + timedelta(weeks=3), 20, 40, 4) is None
+    assert log.storage_problem(now + timedelta(weeks=5), 20, 40, 4) == "high"
+    assert log.storage_problem(now + timedelta(weeks=5), 20, 100, 4) is None
+    log.add(moving(15, None, amps=0), now)
+    assert log.storage_problem(now, 20, 40, 4) == "low"
+    log.add(moving(30, None, amps=0, volts=42.0), now)
+    assert log.storage_problem(now, 20, 40, 4) == "low"
+    assert not log.not_heard(now + timedelta(days=13), 14)
+    assert log.not_heard(now + timedelta(days=15), 14)
+    assert not log.not_heard(now + timedelta(days=15), 0)
+
+
+async def test_outing_event_and_warnings(hass, motor, freezer):
+    await motor.setup()
+    assert motor.state("binary_sensor.torq1_battery_storage_warning") == "unknown"
+    await run(motor, freezer, 61)
+    assert motor.state("event.torq1_outing") == "unknown"
+    await away(motor)
+    await wait(hass, freezer, 91)
+    event = hass.states.get("event.torq1_outing")
+    assert event.attributes["event_type"] == "finished"
+    assert event.attributes["running_minutes"] == 1
+    assert event.attributes["average_power_w"] == pytest.approx(149, abs=1)
+    assert motor.state("sensor.torq1_battery_change_since_last_outing") == "0"
+    assert motor.state("binary_sensor.torq1_not_heard_lately") == "off"
+    await wait(hass, freezer, 15 * 24 * 60)
+    assert motor.state("binary_sensor.torq1_not_heard_lately") == "on"
+    await wait(hass, freezer, 15 * 24 * 60)
+    warning = hass.states.get("binary_sensor.torq1_battery_storage_warning")
+    assert warning.state == "on" and warning.attributes["reason"] == "high"
+
+
+async def test_outing_that_ended_while_stopped_still_fires(hass, motor, freezer):
+    await motor.setup()
+    await run(motor, freezer, 61)
+    assert await hass.config_entries.async_unload(motor.entry.entry_id)
+    freezer.tick(3 * 3600)
+    assert await hass.config_entries.async_setup(motor.entry.entry_id)
+    await settle()
+    assert hass.states.get("event.torq1_outing").attributes["event_type"] == "finished"

@@ -22,11 +22,18 @@
       "init": {
         "data": {
           "keep_last_reading": "Keep last reading",
-          "outing_end_minutes": "End an outing after (minutes)"
+          "outing_end_minutes": "End an outing after (minutes)",
+          "quiet_days": "Warn when nothing is heard for (days)",
+          "storage_low": "Storage warning below (%)",
+          "storage_high": "Storage warning above (%)",
+          "storage_weeks": "Weeks idle before the high warning"
         },
         "data_description": {
           "keep_last_reading": "Battery, voltage, range, runtime and errors stay on show while the motor is away.",
-          "outing_end_minutes": "An outing ends once the motor has not run for this long."
+          "outing_end_minutes": "An outing ends once the motor has not run for this long.",
+          "quiet_days": "0 turns this warning off.",
+          "storage_low": "The Power 48-5000 manual says not to store it below 20 %. 0 turns this off.",
+          "storage_high": "The same manual says to store it at 40 % or less. 100 turns this off."
         }
       }
     }
@@ -86,6 +93,12 @@
       },
       "raw_frame": { "name": "Raw frame" },
       "last_data": { "name": "Last data received" },
+      "last_outing_average_speed": { "name": "Last outing average speed" },
+      "last_outing_average_power": { "name": "Last outing average power" },
+      "last_outing_energy_per_distance": { "name": "Last outing energy per nautical mile" },
+      "estimated_range": { "name": "Estimated range" },
+      "battery_change": { "name": "Battery change since last outing" },
+      "usable_battery_energy": { "name": "Usable battery energy" },
       "last_outing_start": { "name": "Last outing start" },
       "last_outing_end": { "name": "Last outing end" },
       "last_outing_battery_used": { "name": "Last outing battery used" },
@@ -116,7 +129,15 @@
       "problem": { "name": "Fault" },
       "battery_info_missing": { "name": "Battery details missing" },
       "setup_mode": { "name": "Setup mode" },
-      "gps_searching": { "name": "GPS searching" }
+      "gps_searching": { "name": "GPS searching" },
+      "not_heard": { "name": "Not heard lately" },
+      "storage_warning": { "name": "Battery storage warning" }
+    },
+    "event": {
+      "outing": {
+        "name": "Outing",
+        "state_attributes": { "event_type": { "state": { "finished": "Finished" } } }
+      }
     },
     "switch": {
       "bluetooth_connection": { "name": "Bluetooth connection" },

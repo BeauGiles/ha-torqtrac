@@ -24,12 +24,21 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_KEEP_LAST,
     CONF_OUTING_END,
+    CONF_QUIET_DAYS,
+    CONF_STORAGE_HIGH,
+    CONF_STORAGE_LOW,
+    CONF_STORAGE_WEEKS,
     DEFAULT_KEEP_LAST,
     DEFAULT_OUTING_END,
+    DEFAULT_QUIET_DAYS,
+    DEFAULT_STORAGE_HIGH,
+    DEFAULT_STORAGE_LOW,
+    DEFAULT_STORAGE_WEEKS,
     DOMAIN,
     OUTING_CHECK,
     RECONNECT_MAX,
     RECONNECT_MIN,
+    SIGNAL_OUTING,
     SIGNAL_UPDATE,
     STALE_AFTER,
     STATUS_CONNECTED,
@@ -93,6 +102,8 @@ class TorqtracDevice:
         self.recorder = Recorder(hass, address)
         self.outings = OutingLog(hass, address)
         self._outing_unsubs: list[CALLBACK_TYPE] = []
+        self._warnings: tuple | None = None
+        self.outing_signal = SIGNAL_OUTING.format(address=address)
         self.recent: deque[dict[str, str]] = deque(maxlen=50)
         self.manufacturer: str | None = None
         self.model: str | None = None
@@ -127,13 +138,26 @@ class TorqtracDevice:
     def keep_last(self) -> bool:
         return self._option(CONF_KEEP_LAST, DEFAULT_KEEP_LAST)
 
+    @property
+    def not_heard(self) -> bool:
+        days = self._option(CONF_QUIET_DAYS, DEFAULT_QUIET_DAYS)
+        return self.outings.not_heard(dt_util.utcnow(), days)
+
+    @property
+    def storage_problem(self) -> str | None:
+        return self.outings.storage_problem(
+            dt_util.utcnow(),
+            self._option(CONF_STORAGE_LOW, DEFAULT_STORAGE_LOW),
+            self._option(CONF_STORAGE_HIGH, DEFAULT_STORAGE_HIGH),
+            self._option(CONF_STORAGE_WEEKS, DEFAULT_STORAGE_WEEKS),
+        )
+
     async def async_start_outings(self) -> None:
-        """Load the outing log and finish outings when they are over."""
-        await self.outings.async_load()
+        """Check every so often for a finished outing and for warnings."""
         self._outing_unsubs = [
             async_track_time_interval(self.hass, self._async_check_outing, OUTING_CHECK),
             self.hass.bus.async_listen(
-                EVENT_HOMEASSISTANT_FINAL_WRITE, self._async_check_outing
+                EVENT_HOMEASSISTANT_FINAL_WRITE, self._async_final_save
             ),
         ]
         await self._async_check_outing()
@@ -142,11 +166,23 @@ class TorqtracDevice:
         for unsub in self._outing_unsubs:
             unsub()
         self._outing_unsubs = []
-        await self.outings.async_save()
+        await self.outings.async_save(everything=True)
 
-    async def _async_check_outing(self, _now: datetime | Event | None = None) -> None:
+    async def _async_final_save(self, _event: Event) -> None:
+        await self.outings.async_save(everything=True)
+
+    def _finish_outing(self, now: datetime) -> bool:
         minutes = self._option(CONF_OUTING_END, DEFAULT_OUTING_END)
-        if self.outings.check(dt_util.utcnow(), minutes):
+        outing = self.outings.check(now, minutes)
+        if outing:
+            async_dispatcher_send(self.hass, self.outing_signal, outing.summary())
+        return outing is not None
+
+    async def _async_check_outing(self, _now: datetime | None = None) -> None:
+        finished = self._finish_outing(dt_util.utcnow())
+        warnings = (self.not_heard, self.storage_problem)
+        if finished or warnings != self._warnings:
+            self._warnings = warnings
             self.notify()
         await self.outings.async_save()
 
@@ -221,7 +257,7 @@ class TorqtracDevice:
         now = self.last_update = time.monotonic()
         self.last_data = dt_util.utcnow()
         # An old outing is finished first, so that this message cannot extend it
-        self.outings.check(self.last_data, self._option(CONF_OUTING_END, DEFAULT_OUTING_END))
+        self._finish_outing(self.last_data)
         self.outings.add(parsed, self.last_data)
         key = _state_key(parsed)
         changed = key != self._last_key

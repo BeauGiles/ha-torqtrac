@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -15,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .device import TorqtracConfigEntry, TorqtracDevice
-from .entity import TorqtracReadingEntity
+from .entity import TorqtracEntity, TorqtracReadingEntity
 from .protocol import TorqtracData
 
 # The motor pushes its data and the switches have their own lock
@@ -69,7 +70,13 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: TorqtracConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     device = entry.runtime_data
-    async_add_entities(TorqtracBinary(device, desc) for desc in BINARY_SENSORS)
+    async_add_entities(
+        [
+            *(TorqtracBinary(device, desc) for desc in BINARY_SENSORS),
+            TorqtracNotHeardSensor(device),
+            TorqtracStorageSensor(device),
+        ]
+    )
 
 
 class TorqtracBinary(TorqtracReadingEntity, BinarySensorEntity):
@@ -87,3 +94,51 @@ class TorqtracBinary(TorqtracReadingEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self._value
+
+
+class TorqtracWarningSensor(TorqtracEntity, BinarySensorEntity):
+    """Worked out from what has been received, so there even while the motor is away."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, device: TorqtracDevice, key: str) -> None:
+        super().__init__(device, key)
+        self._attr_translation_key = key
+
+    @property
+    def available(self) -> bool:
+        return True
+
+
+class TorqtracNotHeardSensor(TorqtracWarningSensor):
+    def __init__(self, device: TorqtracDevice) -> None:
+        super().__init__(device, "not_heard")
+
+    @property
+    def is_on(self) -> bool:
+        return self._device.not_heard
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"last_heard": self._device.outings.heard}
+
+
+class TorqtracStorageSensor(TorqtracWarningSensor):
+    def __init__(self, device: TorqtracDevice) -> None:
+        super().__init__(device, "storage_warning")
+
+    @property
+    def is_on(self) -> bool | None:
+        if self._device.outings.battery is None:
+            return None
+        return self._device.storage_problem is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        log = self._device.outings
+        return {
+            "reason": self._device.storage_problem,
+            "battery": log.battery,
+            "voltage": log.volts,
+            "reading_at": log.heard,
+        }

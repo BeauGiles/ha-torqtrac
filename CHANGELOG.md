@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- An outing now ends after 90 minutes without the motor running, up from 15, so a stop for lunch stays in the same outing. Switching the motor off during a stop no longer marks the outing as incomplete.
+- Add an **Outing** event, fired when an outing ends, with its summary.
+- Add an estimated range worked out from your own past outings, and the battery charge gained or lost since the last outing.
+- Add average speed, average power and energy per nautical mile for the last outing, and an estimate of the battery's usable energy.
+- Add warnings for a battery left at an unsuitable level and for a motor not heard for a while, with options for both. The storage levels follow the Power 48-5000 manual.
+
 ## 0.1.0
 
 - Keep the last reading while the motor is away. Battery, voltage, range, remaining runtime, error, error code, fault and battery details missing now stay on show, survive a restart, and have `live` and `last_reading_at` attributes. Power, current, GPS speed, motor speed, motor running, charging, setup mode and GPS searching still become unavailable.
