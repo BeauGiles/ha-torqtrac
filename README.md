@@ -30,6 +30,8 @@ Unofficial Home Assistant integration that reads a Torqeedo electric outboard's
 | Error code | diagnostic sensor | the number, or unknown if the motor sends something that is not a code, see [Error codes](docs/error-codes.md) |
 | Battery details missing | diagnostic binary sensor | on when the motor has no valid battery level, see [Range and runtime](#range-and-runtime) |
 | Setup mode, GPS searching | diagnostic binary sensors | |
+| Last outing start, end, battery used, top speed, peak power, energy, distance, running time | sensors | see [Outings](#outings) |
+| Total energy, distance and running time | sensors | counted during outings |
 | Last data received | diagnostic sensor | when the motor last sent a reading, kept while it is away; moves at most once a minute |
 | Raw frame | diagnostic sensor | hex of the last frame; disabled by default |
 | Connection status | diagnostic sensor | why there is no data, see [Connection status](#connection-status) |
@@ -40,6 +42,29 @@ Entities update every 4 seconds while connected, with current, power and motor s
 over that time. Battery level, errors, charging and the motor starting or stopping show at once.
 
 No position has been found in the motor's messages, so there is no location or device tracker.
+
+### While the motor is away
+
+A motor is often only switched on now and then. Battery, voltage, range, remaining runtime,
+error, error code, fault and battery details missing keep their last value, also after a
+restart. Their `live` attribute is `false` then, and `last_reading_at` says when it was read.
+Range and remaining runtime keep the last estimate there was.
+
+The other readings become unavailable, because an old value would mislead. To have everything
+become unavailable, turn off **Keep last reading** in the motor's options.
+
+### Outings
+
+An outing starts when the motor runs and ends once it has not run for 15 minutes, which you
+can change in the motor's options. The **Last outing** sensors are filled in when it ends.
+
+- Energy and distance are worked out from the messages that arrived. If there was a gap of
+  more than 10 seconds, the `incomplete` attribute is on and they will read low.
+- Distance comes from GPS speed, ignoring anything under 0.5 knots. It is only counted during
+  an outing, so it includes drifting or sailing between runs but not before the first one.
+- An outing with less than 30 seconds of running does not replace the last one. It still
+  counts towards the totals.
+- Energy comes from voltage and current, whose units are [not confirmed](#unverified).
 
 ### Charging
 

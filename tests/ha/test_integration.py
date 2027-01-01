@@ -1,6 +1,7 @@
 """The integration in Home Assistant, with a simulated motor."""
 
 import asyncio
+from datetime import timedelta
 import json
 import logging
 from pathlib import Path
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -200,7 +202,8 @@ async def test_last_data(hass, motor, freezer):
     latest = dt_util.utcnow().replace(microsecond=0).isoformat()
     freezer.tick(5)
     await motor.switch("bluetooth_connection", "turn_off")
-    assert motor.state(BATTERY) == "unavailable"
+    assert motor.state(BATTERY) == "58"
+    assert motor.state("sensor.torq1_battery_current") == "unavailable"
     assert motor.state(LAST_DATA) == latest
 
 
@@ -216,7 +219,8 @@ async def test_quiet_motor(hass, motor):
             await asyncio.sleep(0.15)
         assert motor.state(BATTERY) == "58" and len(motor.clients) == 1
         await asyncio.sleep(0.35)
-        assert motor.state(BATTERY) == "unavailable"
+        assert motor.state("sensor.torq1_power") == "unavailable"
+        assert hass.states.get(BATTERY).attributes["live"] is False
         assert motor.state(STATUS) == "no_data"
         motor.clients[0].disconnect.assert_awaited()
         await asyncio.sleep(0.25)
@@ -362,3 +366,136 @@ async def test_setup_flows(hass, motor):
     assert result["title"] == "Torq1"
     await settle()
     assert await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def away(motor):
+    await motor.switch("bluetooth_connection", "turn_off")
+
+
+async def test_keeps_last_reading(hass, motor):
+    await motor.setup()
+    await motor.send(RANGE)
+    await motor.send(frame(error=0x02))
+    assert hass.states.get(BATTERY).attributes["live"] is True
+    await away(motor)
+
+    for _ in range(2):  # the second time round is after a restart of the entry
+        battery = hass.states.get(BATTERY)
+        assert battery.state == "58" and battery.attributes["live"] is False
+        assert battery.attributes["last_reading_at"]
+        # The newest message had no range, so the last one there was is kept
+        assert motor.state("sensor.torq1_remaining_runtime") == "1389"
+        error = hass.states.get("sensor.torq1_error")
+        assert error.state == "code_2" and error.attributes["what_to_do"]
+        assert motor.state("binary_sensor.torq1_fault") == "on"
+        for name in ("sensor.torq1_power", "binary_sensor.torq1_motor_running",
+                     "binary_sensor.torq1_charging"):
+            assert motor.state(name) == "unavailable", name
+        assert await hass.config_entries.async_reload(motor.entry.entry_id)
+        await settle()
+
+
+async def test_unreadable_error_code_is_not_replaced_by_an_old_one(hass, motor):
+    await motor.setup()
+    await motor.send(frame())
+    await motor.send(frame(error=0x2B))
+    await away(motor)
+    assert motor.state("sensor.torq1_error_code") == "unavailable"
+
+
+async def test_keep_last_reading_can_be_turned_off(hass, motor):
+    await motor.setup()
+    await motor.send(IDLE)
+    await away(motor)
+    flow = hass.config_entries.options
+    form = await flow.async_init(motor.entry.entry_id)
+    await flow.async_configure(
+        form["flow_id"], {"keep_last_reading": False, "outing_end_minutes": 5}
+    )
+    await settle()
+    assert motor.state(BATTERY) == "unavailable"
+    # The switch's choice is not lost
+    assert motor.entry.options == {
+        "connection_enabled": False, "keep_last_reading": False, "outing_end_minutes": 5,
+    }
+
+
+async def run(motor, freezer, seconds: int, data: str = RUNNING) -> None:
+    for _ in range(seconds):
+        freezer.tick(1)
+        await motor.send(data)
+
+
+async def wait(hass, freezer, minutes: float) -> None:
+    freezer.tick(minutes * 60)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    await settle()
+
+
+async def test_outing(hass, motor, freezer, hass_storage):
+    await motor.setup()
+    await run(motor, freezer, 5, IDLE)  # sitting idle is not an outing
+    assert motor.device.outings.current is None
+    await run(motor, freezer, 61)
+    await run(motor, freezer, 20, IDLE)
+    await wait(hass, freezer, 10)
+    assert motor.state("sensor.torq1_last_outing_end") == "unknown"
+    await wait(hass, freezer, 6)
+
+    def number(name):
+        return float(motor.state(f"sensor.torq1_{name}"))
+
+    assert number("last_outing_running_time") == pytest.approx(1, abs=0.01)
+    assert number("last_outing_energy") == pytest.approx(149 * 60 / 3600, abs=0.1)
+    assert number("last_outing_peak_power") == 149
+    assert number("last_outing_battery_used") == 0
+    assert hass.states.get("sensor.torq1_last_outing_end").attributes["incomplete"] is False
+    assert number("total_running_time") == pytest.approx(60 / 3600, abs=0.001)
+    ended = motor.state("sensor.torq1_last_outing_end")
+
+    # A quick blip counts towards the totals but does not replace the last outing
+    await run(motor, freezer, 5)
+    await wait(hass, freezer, 16)
+    assert motor.state("sensor.torq1_last_outing_end") == ended
+    assert number("total_running_time") == pytest.approx(64 / 3600, abs=0.001)
+
+    # Kept across a restart, and removed with the motor
+    assert await hass.config_entries.async_reload(motor.entry.entry_id)
+    await settle()
+    assert motor.state("sensor.torq1_last_outing_end") == ended
+    assert number("total_energy") > 0
+    assert await hass.config_entries.async_remove(motor.entry.entry_id)
+    assert not [key for key in hass_storage if key.startswith(DOMAIN)]
+
+
+async def test_outing_with_gaps(hass, motor, freezer):
+    await motor.setup()
+    await run(motor, freezer, 30)
+    freezer.tick(120)  # out of touch, then back
+    await run(motor, freezer, 30)
+    assert motor.device.outings.current.incomplete
+    assert motor.device.outings.current.running == pytest.approx(58)
+    first = motor.device.outings.current.start
+    # Back long after: a new outing, even if the timer has not run
+    freezer.tick(3600)
+    await run(motor, freezer, 2)
+    assert motor.device.outings.last.start == first
+    assert motor.device.outings.current.start != first
+
+
+def test_outing_distance():
+    from custom_components.torqeedo.outing import OutingLog
+
+    log = OutingLog.__new__(OutingLog)
+    log.current = log.last = log._previous = None
+    log.energy = log.distance = log.running = 0.0
+    start = dt_util.utcnow()
+    for second, knots in enumerate((5.0, 5.0, 0.2, None)):
+        data = SimpleNamespace(
+            motor_running=True, battery_percent=50 - second, speed_knots=knots, power_w=-1
+        )
+        log.add(data, start + timedelta(seconds=second))
+    assert log.distance == pytest.approx(5 / 3600)  # noise and the first message add nothing
+    assert log.energy == 0
+    assert log.current.top_speed == 5 and log.current.battery_used == 3

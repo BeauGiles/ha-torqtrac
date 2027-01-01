@@ -1,6 +1,9 @@
 {
   "entity": {
     "sensor": {
+      "last_outing_battery_used": {
+        "default": "mdi:battery-minus"
+      },
       "motor_rpm": {
         "default": "mdi:fan"
       },

@@ -6,6 +6,11 @@ DOMAIN = "torqeedo"
 
 CONF_CONNECTION_ENABLED = "connection_enabled"
 CONF_RECORDING = "recording"
+CONF_KEEP_LAST = "keep_last_reading"
+CONF_OUTING_END = "outing_end_minutes"
+
+DEFAULT_KEEP_LAST = True
+DEFAULT_OUTING_END = 15
 
 # Two files of up to this size are kept, at about 2.3 MB an hour
 RECORDING_MAX_BYTES = 20_000_000
@@ -36,5 +41,14 @@ SIGNAL_UPDATE = f"{DOMAIN}_update_{{address}}"
 UPDATE_INTERVAL = 4
 # Seconds without a valid frame before the link is dropped and opened again
 STALE_AFTER = 30
+# Outings. A longer gap between messages than this is not filled in.
+OUTING_MAX_GAP = 10
+# GPS speeds below this are noise at a mooring and do not add distance
+OUTING_MIN_KNOTS = 0.5
+# An outing with less running than this is dropped, so a quick test does not replace the last one
+OUTING_MIN_RUNNING = 30
+OUTING_CHECK = timedelta(seconds=30)
+OUTING_STORAGE_VERSION = 1
+
 RECONNECT_MIN = 5
 RECONNECT_MAX = 120

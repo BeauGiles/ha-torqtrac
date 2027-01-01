@@ -14,13 +14,20 @@ from bleak_retry_connector import BleakClientWithServiceCache, establish_connect
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_KEEP_LAST,
+    CONF_OUTING_END,
+    DEFAULT_KEEP_LAST,
+    DEFAULT_OUTING_END,
     DOMAIN,
+    OUTING_CHECK,
     RECONNECT_MAX,
     RECONNECT_MIN,
     SIGNAL_UPDATE,
@@ -34,6 +41,7 @@ from .const import (
     STATUS_OFF,
     UPDATE_INTERVAL,
 )
+from .outing import OutingLog
 from .protocol import (
     CHAR_DISPLAY_1,
     CHAR_DISPLAY_2,
@@ -83,6 +91,8 @@ class TorqtracDevice:
         self.status = STATUS_CONNECTING
         self.last_error: str | None = None
         self.recorder = Recorder(hass, address)
+        self.outings = OutingLog(hass, address)
+        self._outing_unsubs: list[CALLBACK_TYPE] = []
         self.recent: deque[dict[str, str]] = deque(maxlen=50)
         self.manufacturer: str | None = None
         self.model: str | None = None
@@ -109,6 +119,37 @@ class TorqtracDevice:
             and time.monotonic() - self.last_update < STALE_AFTER
         )
 
+    def _option(self, key: str, default):
+        entry = self.hass.config_entries.async_get_entry(self._entry_id)
+        return entry.options.get(key, default) if entry else default
+
+    @property
+    def keep_last(self) -> bool:
+        return self._option(CONF_KEEP_LAST, DEFAULT_KEEP_LAST)
+
+    async def async_start_outings(self) -> None:
+        """Load the outing log and finish outings when they are over."""
+        await self.outings.async_load()
+        self._outing_unsubs = [
+            async_track_time_interval(self.hass, self._async_check_outing, OUTING_CHECK),
+            self.hass.bus.async_listen(
+                EVENT_HOMEASSISTANT_FINAL_WRITE, self._async_check_outing
+            ),
+        ]
+        await self._async_check_outing()
+
+    async def async_stop_outings(self) -> None:
+        for unsub in self._outing_unsubs:
+            unsub()
+        self._outing_unsubs = []
+        await self.outings.async_save()
+
+    async def _async_check_outing(self, _now: datetime | Event | None = None) -> None:
+        minutes = self._option(CONF_OUTING_END, DEFAULT_OUTING_END)
+        if self.outings.check(dt_util.utcnow(), minutes):
+            self.notify()
+        await self.outings.async_save()
+
     async def async_set_enabled(self, enabled: bool) -> None:
         """Start connecting, or drop the link and leave the motor free."""
         async with self._enable_lock:
@@ -120,7 +161,7 @@ class TorqtracDevice:
             else:
                 await self.async_stop()
                 self.status = STATUS_OFF
-            self._notify()
+            self.notify()
 
     async def async_start(self) -> None:
         if self._task:
@@ -143,13 +184,13 @@ class TorqtracDevice:
 
     # -- internals -----------------------------------------------------------
 
-    def _notify(self) -> None:
+    def notify(self) -> None:
         async_dispatcher_send(self.hass, self._signal)
 
     def _set_status(self, status: str) -> None:
         if status != self.status:
             self.status = status
-            self._notify()
+            self.notify()
 
     def _log_lost(self, reason: str) -> None:
         """Log once when the motor is lost. _on_notification logs its return."""
@@ -179,6 +220,9 @@ class TorqtracDevice:
             _LOGGER.info("%s is available again", self.name)
         now = self.last_update = time.monotonic()
         self.last_data = dt_util.utcnow()
+        # An old outing is finished first, so that this message cannot extend it
+        self.outings.check(self.last_data, self._option(CONF_OUTING_END, DEFAULT_OUTING_END))
+        self.outings.add(parsed, self.last_data)
         key = _state_key(parsed)
         changed = key != self._last_key
         if changed:
@@ -188,9 +232,10 @@ class TorqtracDevice:
         self._window.append(parsed)
         if changed or now - self._last_publish >= UPDATE_INTERVAL:
             self.data = average(self._window)
+            self.outings.add_peak(self.data.power_w)
             self._window = []
             self._last_publish = now
-            self._notify()
+            self.notify()
 
     async def _run(self) -> None:
         # Wakes the wait below as soon as something that can connect hears the motor
@@ -247,7 +292,7 @@ class TorqtracDevice:
                 self._assembler = FrameAssembler()
                 self._window = []
                 self._last_key = None
-                self._notify()
+                self.notify()
             await self._wait(self._stop, delay)
 
     @staticmethod
@@ -279,7 +324,7 @@ class TorqtracDevice:
             self.status = STATUS_CONNECTED
             self.recorder.add("event", event="connected")
             _LOGGER.debug("TorqTrac %s connected", self.address)
-            self._notify()
+            self.notify()
             connected_at = time.monotonic()
             while True:
                 quiet_since = max(self.last_update, connected_at)

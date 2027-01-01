@@ -20,6 +20,7 @@ from homeassistant.const import (
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
+    UnitOfEnergy,
     UnitOfLength,
     UnitOfPower,
     UnitOfSpeed,
@@ -27,11 +28,13 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .advice import ERROR_ADVICE
 from .const import STATUSES
 from .device import TorqtracConfigEntry, TorqtracDevice
-from .entity import TorqtracEntity
+from .entity import TorqtracEntity, TorqtracReadingEntity
+from .outing import Outing, OutingLog
 from .protocol import TorqtracData
 
 # The motor pushes its data and the switches have their own lock
@@ -45,6 +48,8 @@ LAST_DATA_STEP = timedelta(seconds=60)
 class TorqtracSensorDescription(SensorEntityDescription):
     value_fn: Callable[[TorqtracData], Any]
     attributes_fn: Callable[[TorqtracData], dict[str, Any]] | None = None
+    kept: bool = False  # stays on show while the motor is away
+    forget_unknown: bool = False  # an unknown value replaces the kept one
 
 
 # Codes the official app has a message for. The texts are in strings.json.
@@ -64,6 +69,7 @@ def _error_key(code: int) -> str:
 SENSORS: tuple[TorqtracSensorDescription, ...] = (
     TorqtracSensorDescription(
         key="battery",
+        kept=True,
         device_class=SensorDeviceClass.BATTERY,
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
@@ -72,6 +78,7 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
     # voltage/current scaling is INFERRED (0.01 V / 0.1 A) - verify on real hardware
     TorqtracSensorDescription(
         key="voltage",
+        kept=True,
         device_class=SensorDeviceClass.VOLTAGE,
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         state_class=SensorStateClass.MEASUREMENT,
@@ -110,6 +117,7 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
     ),
     TorqtracSensorDescription(
         key="range",
+        kept=True,
         device_class=SensorDeviceClass.DISTANCE,
         native_unit_of_measurement=UnitOfLength.NAUTICAL_MILES,
         state_class=SensorStateClass.MEASUREMENT,
@@ -118,6 +126,7 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
     ),
     TorqtracSensorDescription(
         key="range_time",
+        kept=True,
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
@@ -125,11 +134,14 @@ SENSORS: tuple[TorqtracSensorDescription, ...] = (
     ),
     TorqtracSensorDescription(
         key="error_code",
+        forget_unknown=True,
+        kept=True,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d.error_code,
     ),
     TorqtracSensorDescription(
         key="error",
+        kept=True,
         device_class=SensorDeviceClass.ENUM,
         options=["none", *(f"code_{c}" for c in ERROR_CODES), "other"],
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -157,6 +169,7 @@ async def async_setup_entry(
             TorqtracStatusSensor(device),
             TorqtracLastDataSensor(device),
             *(TorqtracSensor(device, d) for d in SENSORS),
+            *(TorqtracLogSensor(device, d) for d in LOG_SENSORS),
         ]
     )
 
@@ -215,22 +228,142 @@ class TorqtracLastDataSensor(TorqtracEntity, RestoreSensor):
         return self._shown
 
 
-class TorqtracSensor(TorqtracEntity, SensorEntity):
+class TorqtracSensor(TorqtracReadingEntity, SensorEntity):
     entity_description: TorqtracSensorDescription
 
     def __init__(self, device: TorqtracDevice, description: TorqtracSensorDescription) -> None:
+        super().__init__(device, description.key, description.kept)
+        self.entity_description = description
+        self._attr_translation_key = description.key
+        self._forget_unknown = description.forget_unknown
+
+    def _read(self) -> Any:
+        data = self._device.data
+        return None if data is None else self.entity_description.value_fn(data)
+
+    def _read_attributes(self) -> dict[str, Any]:
+        data = self._device.data
+        if data is None or self.entity_description.attributes_fn is None:
+            return {}
+        return self.entity_description.attributes_fn(data)
+
+    @property
+    def native_value(self):
+        return self._value
+
+
+@dataclass(frozen=True, kw_only=True)
+class TorqtracLogDescription(SensorEntityDescription):
+    value_fn: Callable[[OutingLog], Any]
+
+
+def _last(value_fn: Callable[[Outing], Any]) -> Callable[[OutingLog], Any]:
+    return lambda log: None if log.last is None else value_fn(log.last)
+
+
+LOG_SENSORS: tuple[TorqtracLogDescription, ...] = (
+    TorqtracLogDescription(
+        key="last_outing_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_last(lambda o: dt_util.parse_datetime(o.start)),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_last(lambda o: dt_util.parse_datetime(o.end)),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_battery_used",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=_last(lambda o: o.battery_used),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_top_speed",
+        device_class=SensorDeviceClass.SPEED,
+        native_unit_of_measurement=UnitOfSpeed.KNOTS,
+        suggested_display_precision=1,
+        value_fn=_last(lambda o: o.top_speed),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_peak_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        value_fn=_last(lambda o: o.peak_power),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_display_precision=0,
+        value_fn=_last(lambda o: o.energy),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_distance",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.NAUTICAL_MILES,
+        suggested_display_precision=2,
+        value_fn=_last(lambda o: o.distance),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_running_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value_fn=_last(lambda o: o.running / 60),
+    ),
+    TorqtracLogDescription(
+        key="total_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda log: round(log.energy, 1),
+    ),
+    TorqtracLogDescription(
+        key="total_distance",
+        device_class=SensorDeviceClass.DISTANCE,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfLength.NAUTICAL_MILES,
+        suggested_display_precision=1,
+        value_fn=lambda log: round(log.distance, 3),
+    ),
+    TorqtracLogDescription(
+        key="total_running_time",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+        value_fn=lambda log: round(log.running / 3600, 3),
+    ),
+)
+
+
+class TorqtracLogSensor(TorqtracEntity, SensorEntity):
+    """The last outing or a running total. Stays available while the motor is away."""
+
+    entity_description: TorqtracLogDescription
+
+    def __init__(self, device: TorqtracDevice, description: TorqtracLogDescription) -> None:
         super().__init__(device, description.key)
         self.entity_description = description
         self._attr_translation_key = description.key
 
     @property
+    def available(self) -> bool:
+        return True
+
+    @property
     def native_value(self):
-        data = self._device.data
-        return None if data is None else self.entity_description.value_fn(data)
+        return self.entity_description.value_fn(self._device.outings)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        data = self._device.data
-        if data is None or self.entity_description.attributes_fn is None:
+        last = self._device.outings.last
+        if last is None or not self.entity_description.key.startswith("last_outing"):
             return None
-        return self.entity_description.attributes_fn(data)
+        return {
+            "incomplete": last.incomplete,
+            "battery_start": last.battery_start,
+            "battery_end": last.battery_end,
+        }

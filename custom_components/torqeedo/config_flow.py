@@ -10,10 +10,22 @@ from homeassistant.components.bluetooth import (
     BluetoothServiceInfoBleak,
     async_discovered_service_info,
 )
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_ADDRESS, CONF_NAME
+from homeassistant.core import callback
 
-from .const import DOMAIN
+from .const import (
+    CONF_KEEP_LAST,
+    CONF_OUTING_END,
+    DEFAULT_KEEP_LAST,
+    DEFAULT_OUTING_END,
+    DOMAIN,
+)
 from .protocol import SERVICE_UUID
 
 
@@ -29,6 +41,11 @@ class TorqtracConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         self._discovery: BluetoothServiceInfoBleak | None = None
         self._found: dict[str, BluetoothServiceInfoBleak] = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> TorqtracOptionsFlow:
+        return TorqtracOptionsFlow(config_entry)
 
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
@@ -87,6 +104,34 @@ class TorqtracConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_ADDRESS): vol.In(
                         {a: f"{i.name} ({a})" for a, i in self._found.items()}
                     )
+                }
+            ),
+        )
+
+
+class TorqtracOptionsFlow(OptionsFlow):
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._entry = entry  # self.config_entry is not there on older releases
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        options = self._entry.options
+        if user_input is not None:
+            # Keep the choices the switches saved
+            return self.async_create_entry(data={**options, **user_input})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_KEEP_LAST,
+                        default=options.get(CONF_KEEP_LAST, DEFAULT_KEEP_LAST),
+                    ): bool,
+                    vol.Required(
+                        CONF_OUTING_END,
+                        default=options.get(CONF_OUTING_END, DEFAULT_OUTING_END),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
                 }
             ),
         )
