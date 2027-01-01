@@ -17,6 +17,20 @@
       "already_in_progress": "Configuration is already in progress"
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "keep_last_reading": "Keep last reading",
+          "outing_end_minutes": "End an outing after (minutes)"
+        },
+        "data_description": {
+          "keep_last_reading": "Battery, voltage, range, runtime and errors stay on show while the motor is away.",
+          "outing_end_minutes": "An outing ends once the motor has not run for this long."
+        }
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "battery": { "name": "Battery" },
@@ -72,6 +86,17 @@
       },
       "raw_frame": { "name": "Raw frame" },
       "last_data": { "name": "Last data received" },
+      "last_outing_start": { "name": "Last outing start" },
+      "last_outing_end": { "name": "Last outing end" },
+      "last_outing_battery_used": { "name": "Last outing battery used" },
+      "last_outing_top_speed": { "name": "Last outing top speed" },
+      "last_outing_peak_power": { "name": "Last outing peak power" },
+      "last_outing_energy": { "name": "Last outing energy" },
+      "last_outing_distance": { "name": "Last outing distance" },
+      "last_outing_running_time": { "name": "Last outing running time" },
+      "total_energy": { "name": "Total energy" },
+      "total_distance": { "name": "Total distance" },
+      "total_running_time": { "name": "Total running time" },
       "connection_status": {
         "name": "Connection status",
         "state": {

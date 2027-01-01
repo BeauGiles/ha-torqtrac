@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0
+
+- Keep the last reading while the motor is away. Battery, voltage, range, remaining runtime, error, error code, fault and battery details missing now stay on show, survive a restart, and have `live` and `last_reading_at` attributes. Power, current, GPS speed, motor speed, motor running, charging, setup mode and GPS searching still become unavailable.
+- **Check your automations and cards:** anything that treated an unavailable battery level as "the motor is away" should use the `live` attribute or the connection status instead. Turn off **Keep last reading** in the motor's options for the old behaviour.
+- Add sensors for the last outing: start, end, battery used, top speed, peak power, energy, distance and running time.
+- Add lifetime totals for energy, distance and running time.
+- Add options for keeping the last reading and for how long the motor must be idle before an outing ends.
+
 ## 0.0.3
 
 - Rename the integration from Torqeedo TorqTrac to Torqeedo.
