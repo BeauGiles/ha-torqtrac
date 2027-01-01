@@ -22,8 +22,16 @@ from homeassistant.core import callback
 from .const import (
     CONF_KEEP_LAST,
     CONF_OUTING_END,
+    CONF_QUIET_DAYS,
+    CONF_STORAGE_HIGH,
+    CONF_STORAGE_LOW,
+    CONF_STORAGE_WEEKS,
     DEFAULT_KEEP_LAST,
     DEFAULT_OUTING_END,
+    DEFAULT_QUIET_DAYS,
+    DEFAULT_STORAGE_HIGH,
+    DEFAULT_STORAGE_LOW,
+    DEFAULT_STORAGE_WEEKS,
     DOMAIN,
 )
 from .protocol import SERVICE_UUID
@@ -33,6 +41,10 @@ def _is_torqtrac(info: BluetoothServiceInfoBleak) -> bool:
     return SERVICE_UUID in (u.lower() for u in info.service_uuids) or (
         info.name or ""
     ).startswith("Torq")
+
+
+def _number(low: int, high: int) -> vol.All:
+    return vol.All(vol.Coerce(int), vol.Range(min=low, max=high))
 
 
 class TorqtracConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -124,14 +136,15 @@ class TorqtracOptionsFlow(OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(
-                        CONF_KEEP_LAST,
-                        default=options.get(CONF_KEEP_LAST, DEFAULT_KEEP_LAST),
-                    ): bool,
-                    vol.Required(
-                        CONF_OUTING_END,
-                        default=options.get(CONF_OUTING_END, DEFAULT_OUTING_END),
-                    ): vol.All(vol.Coerce(int), vol.Range(min=1, max=240)),
+                    vol.Required(key, default=options.get(key, default)): check
+                    for key, default, check in (
+                        (CONF_KEEP_LAST, DEFAULT_KEEP_LAST, bool),
+                        (CONF_OUTING_END, DEFAULT_OUTING_END, _number(1, 480)),
+                        (CONF_QUIET_DAYS, DEFAULT_QUIET_DAYS, _number(0, 365)),
+                        (CONF_STORAGE_LOW, DEFAULT_STORAGE_LOW, _number(0, 100)),
+                        (CONF_STORAGE_HIGH, DEFAULT_STORAGE_HIGH, _number(0, 100)),
+                        (CONF_STORAGE_WEEKS, DEFAULT_STORAGE_WEEKS, _number(1, 52)),
+                    )
                 }
             ),
         )

@@ -255,6 +255,7 @@ class TorqtracSensor(TorqtracReadingEntity, SensorEntity):
 @dataclass(frozen=True, kw_only=True)
 class TorqtracLogDescription(SensorEntityDescription):
     value_fn: Callable[[OutingLog], Any]
+    attributes_fn: Callable[[OutingLog], dict[str, Any] | None] | None = None
 
 
 def _last(value_fn: Callable[[Outing], Any]) -> Callable[[OutingLog], Any]:
@@ -312,6 +313,53 @@ LOG_SENSORS: tuple[TorqtracLogDescription, ...] = (
         value_fn=_last(lambda o: o.running / 60),
     ),
     TorqtracLogDescription(
+        key="last_outing_average_speed",
+        device_class=SensorDeviceClass.SPEED,
+        native_unit_of_measurement=UnitOfSpeed.KNOTS,
+        suggested_display_precision=1,
+        value_fn=_last(lambda o: o.average_speed),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_average_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        suggested_display_precision=0,
+        value_fn=_last(lambda o: o.average_power),
+    ),
+    TorqtracLogDescription(
+        key="last_outing_energy_per_distance",
+        native_unit_of_measurement="Wh/nmi",
+        suggested_display_precision=0,
+        value_fn=_last(lambda o: o.energy_per_distance),
+    ),
+    TorqtracLogDescription(
+        key="estimated_range",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.NAUTICAL_MILES,
+        suggested_display_precision=1,
+        value_fn=lambda log: log.estimated_range,
+        attributes_fn=lambda log: {"outings_used": len(log.learned)},
+    ),
+    TorqtracLogDescription(
+        key="battery_change",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda log: log.battery_change,
+        attributes_fn=lambda log: (
+            None
+            if log.battery_change is None
+            else {"since": log.last.end, "reading_at": log.heard}
+        ),
+    ),
+    TorqtracLogDescription(
+        key="usable_battery_energy",
+        device_class=SensorDeviceClass.ENERGY_STORAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_display_precision=0,
+        value_fn=lambda log: None if log.usable_energy is None else round(log.usable_energy),
+        attributes_fn=lambda log: {"outings_used": len(log.capacities)},
+    ),
+    TorqtracLogDescription(
         key="total_energy",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -359,6 +407,8 @@ class TorqtracLogSensor(TorqtracEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attributes_fn:
+            return self.entity_description.attributes_fn(self._device.outings)
         last = self._device.outings.last
         if last is None or not self.entity_description.key.startswith("last_outing"):
             return None

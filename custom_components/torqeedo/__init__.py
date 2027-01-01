@@ -12,7 +12,7 @@ from .device import TorqtracConfigEntry, TorqtracDevice
 from .outing import storage_key
 from .recorder import delete_recording, recording_paths
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SWITCH, Platform.EVENT]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TorqtracConfigEntry) -> bool:
@@ -23,9 +23,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: TorqtracConfigEntry) -> 
         entry.data.get(CONF_NAME) or "Torqeedo",
     )
     entry.runtime_data = device
-    await device.async_start_outings()
+    await device.outings.async_load()
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # After the platforms, so that an outing that is already over reaches the event
+    await device.async_start_outings()
     if entry.options.get(CONF_RECORDING, False):
         device.recorder.async_start()
     await device.async_set_enabled(entry.options.get(CONF_CONNECTION_ENABLED, True))
